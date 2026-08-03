@@ -956,7 +956,7 @@ static void dp_ctrl_send_phy_test_pattern(struct dp_ctrl_private *ctrl)
 	switch (pattern_sent) {
 	case MR_LINK_TRAINING1:
 		if (pattern_requested ==
-				DP_TEST_PHY_PATTERN_D10_2_NO_SCRAMBLING)
+				DP_PHY_TEST_PATTERN_D10_2_NO_SCRAMBLING)
 			success = true;
 		break;
 	case MR_LINK_SYMBOL_ERM:

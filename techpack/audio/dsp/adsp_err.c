@@ -136,7 +136,7 @@ static long long err_total_count = 0;
 static __kernel_time_t last_time = 0;
 static void adsp_err_check_restart(u32 adsp_error)
 {
-	struct timeval curtime;
+	struct timespec64 curtime;
 
 	pr_err("%s: DSP returned error adsp_err = 0x%x total = %lld\n", __func__, adsp_error, err_total_count);
 
@@ -146,7 +146,7 @@ static void adsp_err_check_restart(u32 adsp_error)
 		pr_err("%s: DSP returned error ADSP_ENEEDMORE or ADSP_ENOMEMORY adsp_err=0x%x\n",
 			__func__, adsp_error);
 
-		do_gettimeofday(&curtime);
+		ktime_get_real_ts64(&curtime);
 
 		pr_err("%s: err_count = %d [%lld - %lld = %lld]\n", __func__,
 			err_count, curtime.tv_sec, last_time, curtime.tv_sec - last_time);

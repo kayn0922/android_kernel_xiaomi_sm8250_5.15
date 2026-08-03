@@ -1737,7 +1737,7 @@ static void dp_catalog_ctrl_send_phy_pattern(struct dp_catalog_ctrl *ctrl,
 	dp_write(DP_STATE_CTRL, 0x0);
 
 	switch (pattern) {
-	case DP_TEST_PHY_PATTERN_D10_2_NO_SCRAMBLING:
+	case DP_PHY_TEST_PATTERN_D10_2_NO_SCRAMBLING:
 		dp_write(DP_STATE_CTRL, 0x1);
 		break;
 	case DP_TEST_PHY_PATTERN_SYMBOL_ERR_MEASUREMENT_CNT:
