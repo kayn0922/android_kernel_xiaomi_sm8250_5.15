@@ -95,3 +95,13 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-sony-xperia-edo-pdx203.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-sony-xperia-edo-pdx206.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-hdk.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-mtp.dtb
+
+# Xiaomi SM8250 (kona) devices
+dtb-$(CONFIG_ARCH_QCOM)	+= kona-xiaomi-alioth.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= kona-xiaomi-apollo.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= kona-xiaomi-cas.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= kona-xiaomi-cmi.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= kona-xiaomi-dagu.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= kona-xiaomi-elish.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= kona-xiaomi-enuma.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= kona-xiaomi-lmi.dtb
