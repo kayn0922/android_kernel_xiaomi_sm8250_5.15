@@ -162,3 +162,8 @@ x509.genkey
 
 # Documentation toolchain
 sphinx_*/
+
+# 镜像与备份产物(不纳入版本控制)
+*.img
+*.zip
+backup_umi/
