@@ -29,4 +29,5 @@ subdir-y += sprd
 subdir-y += synaptics
 subdir-y += ti
 subdir-y += toshiba
+subdir-y += vendor
 subdir-y += xilinx
