@@ -692,7 +692,7 @@ endif
 ifeq ($(KBUILD_EXTMOD),)
 # Objects we will link into vmlinux / subdirs we need to visit
 core-y		:= init/ usr/ arch/$(SRCARCH)/
-drivers-y	:= drivers/ sound/
+drivers-y	:= drivers/ sound/ techpack/
 drivers-$(CONFIG_SAMPLES) += samples/
 drivers-$(CONFIG_NET) += net/
 drivers-y	+= virt/
@@ -1076,6 +1076,11 @@ ifdef CONFIG_CC_IS_GCC
 # https://lore.kernel.org/lkml/20210824115859.187f272f@canb.auug.org.au
 KBUILD_CFLAGS += $(call cc-ifversion, -ge, 0901, -Wno-alloc-size-larger-than)
 endif
+
+# Suppress clang 22+ warnings that don't exist in older toolchains
+KBUILD_CFLAGS += $(call cc-option,-Wno-uninitialized-const-pointer)
+KBUILD_CFLAGS += $(call cc-option,-Wno-default-const-init-var-unsafe)
+KBUILD_CFLAGS += $(call cc-option,-Wno-default-const-init-field-unsafe)
 
 # disable invalid "can't wrap" optimizations for signed / pointers
 KBUILD_CFLAGS	+= -fno-strict-overflow
