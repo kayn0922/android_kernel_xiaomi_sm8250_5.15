@@ -84,7 +84,7 @@ enum sde_mdp_sspp_chroma_samp_type {
 };
 
 enum sde_mdp_format_flag_type {
-	SDE_MDP_FORMAT_FLAG_PRIVATE = BIT(0)
+	SDE_MDP_FORMAT_FLAG_PRIVATE = 1
 };
 
 struct sde_mdp_format_params {

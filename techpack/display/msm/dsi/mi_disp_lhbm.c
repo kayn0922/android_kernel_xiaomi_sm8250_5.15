@@ -1,3 +1,4 @@
+#include <linux/delay.h>
 #include "mi_disp_lhbm.h"
 
 struct disp_lhbm *g_disp_lhbm = NULL;

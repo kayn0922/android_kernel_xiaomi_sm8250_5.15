@@ -6,6 +6,7 @@
 #ifndef __SDE_ROTATOR_DEV_H__
 #define __SDE_ROTATOR_DEV_H__
 
+#include "../msm/drm_compat_5_15.h"
 #include <linux/types.h>
 #include <linux/atomic.h>
 #include <linux/slab.h>

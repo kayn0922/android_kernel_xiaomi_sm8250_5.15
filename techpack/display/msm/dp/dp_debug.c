@@ -1008,7 +1008,7 @@ static ssize_t dp_debug_read_edid_modes(struct file *file,
 	list_for_each_entry(mode, &connector->modes, head) {
 		ret = snprintf(buf + len, max_size,
 		"%s %d %d %d %d %d 0x%x\n",
-		mode->name, mode->vrefresh, mode->picture_aspect_ratio,
+		mode->name, drm_mode_vrefresh(mode), mode->picture_aspect_ratio,
 		mode->htotal, mode->vtotal, mode->clock, mode->flags);
 		if (dp_debug_check_buffer_overflow(ret, &max_size, &len))
 			break;
@@ -1083,7 +1083,7 @@ static ssize_t dp_debug_read_edid_modes_mst(struct file *file,
 	list_for_each_entry(mode, &connector->modes, head) {
 		ret = snprintf(buf + len, max_size,
 				"%s %d %d %d %d %d 0x%x\n",
-				mode->name, mode->vrefresh,
+				mode->name, drm_mode_vrefresh(mode),
 				mode->picture_aspect_ratio, mode->htotal,
 				mode->vtotal, mode->clock, mode->flags);
 		if (dp_debug_check_buffer_overflow(ret, &max_size, &len))
@@ -1372,35 +1372,11 @@ static int dp_debug_print_hdr_params_to_buf(struct drm_connector *connector,
 	if (dp_debug_check_buffer_overflow(rc, &max_size, &len))
 		goto error;
 
-	rc = snprintf(buf + len, max_size, "eotf = %d\n",
-		connector->hdr_eotf);
-	if (dp_debug_check_buffer_overflow(rc, &max_size, &len))
-		goto error;
 
-	rc = snprintf(buf + len, max_size, "type_one = %d\n",
-		connector->hdr_metadata_type_one);
-	if (dp_debug_check_buffer_overflow(rc, &max_size, &len))
-		goto error;
 
-	rc = snprintf(buf + len, max_size, "hdr_plus_app_ver = %d\n",
-		connector->hdr_plus_app_ver);
-	if (dp_debug_check_buffer_overflow(rc, &max_size, &len))
-		goto error;
 
-	rc = snprintf(buf + len, max_size, "max_luminance = %d\n",
-		connector->hdr_max_luminance);
-	if (dp_debug_check_buffer_overflow(rc, &max_size, &len))
-		goto error;
 
-	rc = snprintf(buf + len, max_size, "avg_luminance = %d\n",
-		connector->hdr_avg_luminance);
-	if (dp_debug_check_buffer_overflow(rc, &max_size, &len))
-		goto error;
 
-	rc = snprintf(buf + len, max_size, "min_luminance = %d\n",
-		connector->hdr_min_luminance);
-	if (dp_debug_check_buffer_overflow(rc, &max_size, &len))
-		goto error;
 
 	rc = snprintf(buf + len, max_size,
 		"============VIDEO HDR PARAMETERS===========\n");
@@ -1934,84 +1910,30 @@ static int dp_debug_init(struct dp_debug *dp_debug)
 
 	file = debugfs_create_file("dp_debug", 0444, dir,
 				debug, &dp_debug_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs create file failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("edid_modes", 0644, dir,
 					debug, &edid_modes_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs create edid_modes failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("edid_modes_mst", 0644, dir,
 					debug, &edid_modes_mst_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs create edid_modes_mst failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("mst_con_id", 0644, dir,
 					debug, &mst_con_id_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs create mst_con_id failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("mst_con_info", 0644, dir,
 					debug, &mst_conn_info_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs create mst_conn_info failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("mst_con_add", 0644, dir,
 					debug, &mst_con_add_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DRM_ERROR("[%s] debugfs create mst_con_add failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("mst_con_remove", 0644, dir,
 					debug, &mst_con_remove_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DRM_ERROR("[%s] debugfs create mst_con_remove failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("hpd", 0644, dir,
 					debug, &hpd_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs hpd failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("connected", 0444, dir,
 					debug, &connected_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs connected failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("max_bw_code", 0644, dir,
 			debug, &bw_code_fops);
@@ -2031,137 +1953,53 @@ static int dp_debug_init(struct dp_debug *dp_debug)
 
 	file = debugfs_create_file("edid", 0644, dir,
 					debug, &edid_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs edid failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("dpcd", 0644, dir,
 					debug, &dpcd_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs dpcd failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("tpg_ctrl", 0644, dir,
 			debug, &tpg_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs tpg failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("hdr", 0400, dir,
 		debug, &hdr_fops);
 
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs hdr failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("hdr_mst", 0400, dir,
 		debug, &hdr_mst_fops);
 
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs hdr_mst failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("sim", 0644, dir,
 		debug, &sim_fops);
 
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs sim failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("attention", 0644, dir,
 		debug, &attention_fops);
 
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs attention failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("dump", 0644, dir,
 		debug, &dump_fops);
 
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs dump failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("mst_mode", 0644, dir,
 			debug, &mst_mode_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs max_bw_code failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("mst_sideband_mode", 0644, dir,
 			debug, &mst_sideband_mode_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs max_bw_code failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("max_pclk_khz", 0644, dir,
 			debug, &max_pclk_khz_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs max_pclk_khz failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
-	file = debugfs_create_bool("force_encryption", 0644, dir,
+	debugfs_create_bool("force_encryption", 0644, dir,
 			&debug->dp_debug.force_encryption);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs force_encryption failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
 	file = debugfs_create_file("hdcp", 0644, dir,
 					debug, &hdcp_fops);
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs hdcp failed, rc=%d\n",
-			DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
-	file = debugfs_create_bool("hdcp_wait_sink_sync", 0644, dir,
+	debugfs_create_bool("hdcp_wait_sink_sync", 0644, dir,
 			&debug->dp_debug.hdcp_wait_sink_sync);
 
-	if (IS_ERR_OR_NULL(file)) {
-		rc = PTR_ERR(file);
-		DP_ERR("[%s] debugfs hdcp_wait_sink_sync failed, rc=%d\n",
-		       DEBUG_NAME, rc);
-		goto error_remove_dir;
-	}
 
-	file = debugfs_create_bool("dsc_feature_enable", 0644, dir,
+	debugfs_create_bool("dsc_feature_enable", 0644, dir,
 			&debug->parser->dsc_feature_enable);
 	if (IS_ERR_OR_NULL(file)) {
 		rc = PTR_ERR(file);
@@ -2169,7 +2007,7 @@ static int dp_debug_init(struct dp_debug *dp_debug)
 		       DEBUG_NAME, rc);
 	}
 
-	file = debugfs_create_bool("fec_feature_enable", 0644, dir,
+	debugfs_create_bool("fec_feature_enable", 0644, dir,
 			&debug->parser->fec_feature_enable);
 	if (IS_ERR_OR_NULL(file)) {
 		rc = PTR_ERR(file);
@@ -2185,7 +2023,7 @@ static int dp_debug_init(struct dp_debug *dp_debug)
 		       DEBUG_NAME, rc);
 	}
 
-	file = debugfs_create_u32("max_lclk_khz", 0644, dir,
+	debugfs_create_u32("max_lclk_khz", 0644, dir,
 			&debug->parser->max_lclk_khz);
 	if (IS_ERR_OR_NULL(file)) {
 		rc = PTR_ERR(file);
@@ -2195,11 +2033,9 @@ static int dp_debug_init(struct dp_debug *dp_debug)
 
 	return 0;
 
-error_remove_dir:
-	if (!file)
-		rc = -EINVAL;
-	debugfs_remove_recursive(dir);
 error:
+	if (dir)
+		debugfs_remove_recursive(dir);
 	return rc;
 }
 

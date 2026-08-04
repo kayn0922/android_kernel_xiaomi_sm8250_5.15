@@ -2354,7 +2354,7 @@ static void dp_panel_handle_sink_request(struct dp_panel *dp_panel)
 		if (dp_panel->edid_ctrl->edid)
 			checksum = sde_get_edid_checksum(dp_panel->edid_ctrl);
 		else
-			checksum = dp_panel->connector->checksum;
+			checksum = 0;
 
 		panel->link->send_edid_checksum(panel->link, checksum);
 		panel->link->send_test_response(panel->link);
@@ -2690,14 +2690,6 @@ static int dp_panel_deinit_panel_info(struct dp_panel *dp_panel, u32 flags)
 	connector = dp_panel->connector;
 	sde_conn = to_sde_connector(connector);
 	c_state = to_sde_connector_state(connector->state);
-
-	connector->hdr_eotf = 0;
-	connector->hdr_metadata_type_one = 0;
-	connector->hdr_max_luminance = 0;
-	connector->hdr_avg_luminance = 0;
-	connector->hdr_min_luminance = 0;
-	connector->hdr_supported = false;
-	connector->hdr_plus_app_ver = 0;
 
 	sde_conn->colorspace_updated = false;
 
@@ -3267,7 +3259,7 @@ static void dp_panel_convert_to_dp_mode(struct dp_panel *dp_panel,
 	dp_mode->timing.v_front_porch = drm_mode->vsync_start -
 					 drm_mode->vdisplay;
 
-	dp_mode->timing.refresh_rate = drm_mode->vrefresh;
+	dp_mode->timing.refresh_rate = drm_mode_vrefresh(drm_mode);
 
 	dp_mode->timing.pixel_clk_khz = drm_mode->clock;
 

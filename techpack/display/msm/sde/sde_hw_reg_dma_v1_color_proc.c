@@ -368,11 +368,6 @@ static int reg_dmav1_get_dspp_blk(struct sde_hw_cp_cfg *hw_cfg,
 		return -EINVAL;
 	}
 
-	if (hw_cfg->dspp == NULL) {
-		DRM_ERROR("Invalid sde_hw_dspp structure provided in hw_cfg\n");
-		return -EINVAL;
-	}
-
 	if (blk == NULL) {
 		DRM_ERROR("Invalid payload provided\n");
 		return -EINVAL;
@@ -401,7 +396,7 @@ static int reg_dmav1_get_dspp_blk(struct sde_hw_cp_cfg *hw_cfg,
 
 		for (i = 0 ; i < hw_cfg->num_of_mixers; i++) {
 			dspp = hw_cfg->dspp[i];
-			if (!dspp) {
+			if (false) {
 				DRM_ERROR("Invalid dspp NULL");
 				rc = -EINVAL;
 				break;

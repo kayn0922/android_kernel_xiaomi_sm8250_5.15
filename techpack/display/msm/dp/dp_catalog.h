@@ -10,6 +10,7 @@
 #include <drm/msm_drm.h>
 
 #include "dp_parser.h"
+#include "drm_compat_5_15.h"
 
 /* interrupts */
 #define DP_INTR_HPD		BIT(0)

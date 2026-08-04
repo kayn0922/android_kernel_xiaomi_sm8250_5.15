@@ -19,6 +19,8 @@
 #ifndef __MSM_DRV_H__
 #define __MSM_DRV_H__
 
+#include "drm_compat_5_15.h"
+
 #include <linux/kernel.h>
 #include <linux/clk.h>
 #include <linux/cpufreq.h>
@@ -583,7 +585,7 @@ struct msm_display_conn_params {
  */
 struct msm_drm_event {
 	struct drm_pending_event base;
-	struct drm_msm_event_resp event;
+struct drm_msm_event_resp event;
 };
 
 /* Commit/Event thread specific structure */
@@ -1043,8 +1045,8 @@ static inline unsigned long timeout_to_jiffies(const ktime_t *timeout)
 		remaining_jiffies = 0;
 	} else {
 		ktime_t rem = ktime_sub(*timeout, now);
-		struct timespec ts = ktime_to_timespec(rem);
-		remaining_jiffies = timespec_to_jiffies(&ts);
+		struct timespec64 ts = ktime_to_timespec64(rem);
+		remaining_jiffies = timespec64_to_jiffies(&ts);
 	}
 
 	return remaining_jiffies;

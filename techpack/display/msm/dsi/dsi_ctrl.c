@@ -3,6 +3,7 @@
  * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/delay.h>
 #include <linux/of_device.h>
 #include <linux/err.h>
 #include <linux/regulator/consumer.h>
@@ -1435,7 +1436,7 @@ static void dsi_ctrl_validate_msg_flags(struct dsi_ctrl *dsi_ctrl,
 	if (((*flags & DSI_CTRL_CMD_FIFO_STORE) ||
 		*flags & DSI_CTRL_CMD_READ ||
 		*flags & DSI_CTRL_CMD_NON_EMBEDDED_MODE ||
-		msg->wait_ms ||
+		0 /* CAF-only field removed in 5.15 */ ||
 		(dsi_ctrl->host_config.panel_mode == DSI_OP_VIDEO_MODE)) &&
 		!(msg->flags & MIPI_DSI_MSG_ASYNC_OVERRIDE))
 		*flags &= ~DSI_CTRL_CMD_ASYNC_WAIT;
@@ -1692,9 +1693,9 @@ static int dsi_message_rx(struct dsi_ctrl *dsi_ctrl,
 		 * wait before reading rdbk_data register, if any delay is
 		 * required after sending the read command.
 		 */
-		if (msg->wait_ms)
-			usleep_range(msg->wait_ms * 1000,
-				     ((msg->wait_ms * 1000) + 10));
+		if (0 /* CAF-only field removed in 5.15 */)
+			usleep_range(0 /* CAF-only field removed in 5.15 */ * 1000,
+				     ((0 /* CAF-only field removed in 5.15 */ * 1000) + 10));
 
 		dlen = dsi_ctrl->hw.ops.get_cmd_read_data(&dsi_ctrl->hw,
 					buff, total_bytes_read,

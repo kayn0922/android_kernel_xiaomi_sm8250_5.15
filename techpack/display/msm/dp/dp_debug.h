@@ -6,6 +6,7 @@
 #ifndef _DP_DEBUG_H_
 #define _DP_DEBUG_H_
 
+#include "drm_compat_5_15.h"
 #include "dp_panel.h"
 #include "dp_ctrl.h"
 #include "dp_link.h"

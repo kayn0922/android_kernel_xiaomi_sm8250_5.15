@@ -2096,14 +2096,6 @@ end:
 	return 0;
 }
 
-static void dp_display_clear_colorspaces(struct dp_display *dp_display)
-{
-	struct drm_connector *connector;
-
-	connector = dp_display->base_connector;
-	connector->color_enc_fmt = 0;
-}
-
 static int dp_display_pre_disable(struct dp_display *dp_display, void *panel)
 {
 	struct dp_display_private *dp;
@@ -2161,7 +2153,6 @@ static int dp_display_pre_disable(struct dp_display *dp_display, void *panel)
 		}
 	}
 
-	dp_display_clear_colorspaces(dp_display);
 
 clean:
 	if (dp_panel->audio_supported)
@@ -2443,7 +2434,7 @@ static int dp_display_check_overrides(
 
 			_hdis = mode->hdisplay;
 			_vdis = mode->vdisplay;
-			_vref = mode->vrefresh;
+			_vref = drm_mode_vrefresh(mode);
 			_ar = mode->picture_aspect_ratio;
 
 			if (hdis == _hdis && vdis == _vdis && vref == _vref &&
@@ -2463,7 +2454,7 @@ static int dp_display_check_overrides(
 verify_default:
 	if (debug->debug_en && (mode->hdisplay != debug->hdisplay ||
 			mode->vdisplay != debug->vdisplay ||
-			mode->vrefresh != debug->vrefresh ||
+			drm_mode_vrefresh(mode) != debug->vrefresh ||
 			mode->picture_aspect_ratio != debug->aspect_ratio))
 		return -EINVAL;
 

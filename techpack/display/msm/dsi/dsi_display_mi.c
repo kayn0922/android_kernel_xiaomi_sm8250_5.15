@@ -46,12 +46,12 @@ int dsi_display_set_disp_param(struct drm_connector *connector,
 	struct dsi_bridge *c_bridge = NULL;
 	int ret = 0;
 
-	if (!connector || !connector->encoder || !connector->encoder->bridge) {
+	if (!connector || !connector->encoder || !encoder_bridge(connector->encoder)) {
 		pr_err("Invalid connector/encoder/bridge ptr\n");
 		return -EINVAL;
 	}
 
-	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
+	c_bridge =  to_dsi_bridge(encoder_bridge(connector->encoder));
 	display = c_bridge->display;
 	if (!display || !display->panel) {
 		pr_err("Invalid display/panel ptr\n");

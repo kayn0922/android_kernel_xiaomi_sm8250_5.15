@@ -204,7 +204,14 @@ static int msm_framebuffer_kmap(struct drm_framebuffer *fb)
 			continue;
 		}
 		dma_buf_begin_cpu_access(bo->dma_buf, DMA_BIDIRECTIONAL);
-		msm_fb->vaddr[i] = dma_buf_kmap(bo->dma_buf, 0);
+		{
+			struct dma_buf_map fb_map;
+
+			if (!dma_buf_vmap(bo->dma_buf, &fb_map))
+				msm_fb->vaddr[i] = fb_map.vaddr;
+			else
+				msm_fb->vaddr[i] = NULL;
+		}
 		DRM_INFO("FB[%u]: vaddr[%d]:%ux%u:0x%llx\n", fb->base.id, i,
 				fb->width, fb->height, (u64) msm_fb->vaddr[i]);
 	}
@@ -233,7 +240,7 @@ static void msm_framebuffer_kunmap(struct drm_framebuffer *fb)
 		if (!bo || !msm_fb->vaddr[i])
 			continue;
 		if (bo->dma_buf) {
-			dma_buf_kunmap(bo->dma_buf, 0, msm_fb->vaddr[i]);
+			dma_buf_vunmap(bo->dma_buf, &(struct dma_buf_map){ .vaddr = msm_fb->vaddr[i] });
 			dma_buf_end_cpu_access(bo->dma_buf, DMA_BIDIRECTIONAL);
 		}
 		msm_fb->vaddr[i] = NULL;
@@ -351,7 +358,9 @@ struct drm_framebuffer *msm_framebuffer_create(struct drm_device *dev,
 {
 	struct drm_gem_object *bos[4] = {0};
 	struct drm_framebuffer *fb;
-	int ret, i, n = drm_format_num_planes(mode_cmd->pixel_format);
+	int ret, i;
+	int n = drm_format_info(mode_cmd->pixel_format) ?
+		drm_format_info(mode_cmd->pixel_format)->num_planes : 0;
 
 	for (i = 0; i < n; i++) {
 		bos[i] = drm_gem_object_lookup(file, mode_cmd->handles[i]);
@@ -371,7 +380,7 @@ struct drm_framebuffer *msm_framebuffer_create(struct drm_device *dev,
 
 out_unref:
 	for (i = 0; i < n; i++)
-		drm_gem_object_put_unlocked(bos[i]);
+		drm_gem_object_put(bos[i]);
 	return ERR_PTR(ret);
 }
 
@@ -391,9 +400,14 @@ struct drm_framebuffer *msm_framebuffer_init(struct drm_device *dev,
 			dev, mode_cmd, mode_cmd->width, mode_cmd->height,
 			(char *)&mode_cmd->pixel_format);
 
-	num_planes = drm_format_num_planes(mode_cmd->pixel_format);
-	hsub = drm_format_horz_chroma_subsampling(mode_cmd->pixel_format);
-	vsub = drm_format_vert_chroma_subsampling(mode_cmd->pixel_format);
+	{
+		const struct drm_format_info *fmt_info =
+			drm_format_info(mode_cmd->pixel_format);
+
+		num_planes = fmt_info ? fmt_info->num_planes : 0;
+		hsub = fmt_info ? fmt_info->hsub : 1;
+		vsub = fmt_info ? fmt_info->vsub : 1;
+	}
 
 	format = kms->funcs->get_format(kms, mode_cmd->pixel_format,
 			mode_cmd->modifier[0]);
@@ -455,7 +469,12 @@ struct drm_framebuffer *msm_framebuffer_init(struct drm_device *dev,
 			unsigned int min_size;
 			unsigned int cpp = 0;
 
-			cpp = drm_format_plane_cpp(mode_cmd->pixel_format, i);
+					{
+			const struct drm_format_info *fmt_info =
+				drm_format_info(mode_cmd->pixel_format);
+
+			cpp = fmt_info ? fmt_info->cpp[i] : 0;
+		}
 
 			min_size = (height - 1) * mode_cmd->pitches[i]
 				 + width * cpp
@@ -522,7 +541,7 @@ msm_alloc_stolen_fb(struct drm_device *dev, int w, int h, int p, uint32_t format
 		/* note: if fb creation failed, we can't rely on fb destroy
 		 * to unref the bo:
 		 */
-		drm_gem_object_put_unlocked(bo);
+		drm_gem_object_put(bo);
 		return ERR_CAST(fb);
 	}
 

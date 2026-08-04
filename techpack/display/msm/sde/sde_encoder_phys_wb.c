@@ -4,6 +4,8 @@
  */
 
 #define pr_fmt(fmt)	"[drm:%s:%d] " fmt, __func__, __LINE__
+#include <drm/drm_fourcc.h>
+#include <linux/delay.h>
 #include <linux/debugfs.h>
 #include <uapi/drm/sde_drm.h>
 
@@ -80,7 +82,7 @@ static void sde_encoder_phys_wb_set_ot_limit(
 	ot_params.width = wb_enc->wb_roi.w;
 	ot_params.height = wb_enc->wb_roi.h;
 	ot_params.is_wfd = true;
-	ot_params.frame_rate = phys_enc->cached_mode.vrefresh;
+	ot_params.frame_rate = drm_mode_vrefresh(&phys_enc->cached_mode);
 	ot_params.vbif_idx = hw_wb->caps->vbif_idx;
 	ot_params.clk_ctrl = hw_wb->caps->clk_ctrl;
 	ot_params.rd = false;
@@ -160,7 +162,7 @@ static void sde_encoder_phys_wb_set_qos(struct sde_encoder_phys *phys_enc)
 	}
 
 	perf = &phys_enc->sde_kms->catalog->perf;
-	frame_rate = phys_enc->cached_mode.vrefresh;
+	frame_rate = drm_mode_vrefresh(&phys_enc->cached_mode);
 
 	hw_wb = wb_enc->hw_wb;
 	qos_count = perf->qos_refresh_count;
@@ -693,7 +695,7 @@ static int sde_encoder_phys_wb_atomic_check(
 	bool clone_mode_curr = false;
 
 	SDE_DEBUG("[atomic_check:%d,%d,\"%s\",%d,%d]\n",
-			hw_wb->idx - WB_0, mode->base.id, mode->name,
+			hw_wb->idx - WB_0, 0 /* mode->base.id */, mode->name,
 			mode->hdisplay, mode->vdisplay);
 
 	if (!conn_state || !conn_state->connector) {
@@ -963,7 +965,7 @@ static void sde_encoder_phys_wb_setup(
 	struct sde_rect *wb_roi = &wb_enc->wb_roi;
 
 	SDE_DEBUG("[mode_set:%d,%d,\"%s\",%d,%d]\n",
-			hw_wb->idx - WB_0, mode.base.id, mode.name,
+			hw_wb->idx - WB_0, 0 /* mode.base.id */, mode.name,
 			mode.hdisplay, mode.vdisplay);
 
 	memset(wb_roi, 0, sizeof(struct sde_rect));
@@ -1154,7 +1156,7 @@ static void sde_encoder_phys_wb_mode_set(
 	instance = phys_enc->split_role == ENC_ROLE_SLAVE ? 1 : 0;
 
 	SDE_DEBUG("[mode_set_cache:%d,%d,\"%s\",%d,%d]\n",
-			hw_wb->idx - WB_0, mode->base.id,
+			hw_wb->idx - WB_0, 0 /* mode->base.id */,
 			mode->name, mode->hdisplay, mode->vdisplay);
 
 	phys_enc->hw_ctl = NULL;
@@ -1503,7 +1505,13 @@ static int _sde_encoder_phys_wb_init_internal_fb(
 	}
 
 	/* allocate gem tracking object */
-	nplanes = drm_format_num_planes(pixel_format);
+	{
+		const struct drm_format_info *fmt_info = drm_format_info(pixel_format);
+
+		if (!fmt_info)
+			return -EINVAL;
+		nplanes = fmt_info->num_planes;
+	}
 	if (nplanes >= SDE_MAX_PLANES) {
 		SDE_ERROR("requested format has too many planes\n");
 		return -EINVAL;
@@ -1522,7 +1530,7 @@ static int _sde_encoder_phys_wb_init_internal_fb(
 	for (i = 0; i < nplanes; ++i) {
 		wb_enc->bo_disable[i] = wb_enc->bo_disable[0];
 		mode_cmd.pitches[i] = width *
-			drm_format_plane_cpp(pixel_format, i);
+			drm_format_info(pixel_format)->cpp[i];
 	}
 
 	fb = msm_framebuffer_init(dev, &mode_cmd, wb_enc->bo_disable);
@@ -1727,11 +1735,8 @@ static int sde_encoder_phys_wb_init_debugfs(
 	if (!phys_enc || !wb_enc->hw_wb || !debugfs_root)
 		return -EINVAL;
 
-	if (!debugfs_create_u32("wbdone_timeout", 0600,
-			debugfs_root, &wb_enc->wbdone_timeout)) {
-		SDE_ERROR("failed to create debugfs/wbdone_timeout\n");
-		return -ENOMEM;
-	}
+	debugfs_create_u32("wbdone_timeout", 0600,
+			debugfs_root, &wb_enc->wbdone_timeout);
 
 	return 0;
 }

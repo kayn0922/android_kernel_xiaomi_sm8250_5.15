@@ -40,11 +40,15 @@
  * OF THIS SOFTWARE.
  */
 
+#include <linux/interrupt.h>
 #include <linux/of_address.h>
 #include <linux/kthread.h>
 #include <linux/workqueue.h>
 #include <uapi/linux/sched/types.h>
 #include <drm/drm_of.h>
+#include <drm/drm_ioctl.h>
+#include <drm/drm_file.h>
+#include "drm_compat_5_15.h"
 
 #include "msm_drv.h"
 #include "msm_kms.h"
@@ -52,6 +56,8 @@
 #include "sde_wb.h"
 #include "sde_dbg.h"
 #include "dsi/dsi_panel_mi.h"
+
+static irqreturn_t msm_irq(int irq, void *arg);
 
 /*
  * MSM driver version:
@@ -255,7 +261,7 @@ void __iomem *msm_ioremap(struct platform_device *pdev, const char *name,
 
 	size = resource_size(res);
 
-	ptr = devm_ioremap_nocache(&pdev->dev, res->start, size);
+	ptr = devm_ioremap(&pdev->dev, res->start, size);
 	if (!ptr) {
 		dev_err(&pdev->dev, "failed to ioremap: %s\n", name);
 		return ERR_PTR(-ENOMEM);
@@ -394,7 +400,7 @@ static int msm_drm_uninit(struct device *dev)
 	drm_mode_config_cleanup(ddev);
 
 	pm_runtime_get_sync(dev);
-	drm_irq_uninstall(ddev);
+	free_irq(platform_get_irq(pdev, 0), ddev);
 	pm_runtime_put_sync(dev);
 
 	flush_workqueue(priv->wq);
@@ -946,7 +952,8 @@ static int msm_drm_init(struct device *dev, struct drm_driver *drv)
 
 	if (kms) {
 		pm_runtime_get_sync(dev);
-		ret = drm_irq_install(ddev, platform_get_irq(pdev, 0));
+		ret = request_irq(platform_get_irq(pdev, 0), msm_irq,
+				IRQF_TRIGGER_HIGH, "msm", ddev);
 		pm_runtime_put_sync(dev);
 		if (ret < 0) {
 			dev_err(dev, "failed to install IRQ handler\n");
@@ -1111,7 +1118,7 @@ static int msm_disable_all_modes_commit(
 
 		DRM_DEBUG("disabling plane %d\n", plane->base.id);
 
-		ret = __drm_atomic_helper_disable_plane(plane, plane_state);
+		ret = drm_atomic_helper_disable_plane(plane, state->acquire_ctx);
 		if (ret != 0)
 			DRM_ERROR("error %d disabling plane %d\n", ret,
 					plane->base.id);
@@ -1125,7 +1132,7 @@ static int msm_disable_all_modes_commit(
 
 		DRM_DEBUG("disabling crtc %d\n", crtc->base.id);
 
-		ret = __drm_atomic_helper_set_config(&mode_set, state);
+		ret = drm_atomic_helper_set_config(&mode_set, state->acquire_ctx);
 		if (ret != 0)
 			DRM_ERROR("error %d disabling crtc %d\n", ret,
 					crtc->base.id);
@@ -1325,7 +1332,7 @@ static int msm_ioctl_gem_cpu_prep(struct drm_device *dev, void *data,
 
 	ret = msm_gem_cpu_prep(obj, args->op, &timeout);
 
-	drm_gem_object_put_unlocked(obj);
+	drm_gem_object_put(obj);
 
 	return ret;
 }
@@ -1343,7 +1350,7 @@ static int msm_ioctl_gem_cpu_fini(struct drm_device *dev, void *data,
 
 	ret = msm_gem_cpu_fini(obj);
 
-	drm_gem_object_put_unlocked(obj);
+	drm_gem_object_put(obj);
 
 	return ret;
 }
@@ -1662,7 +1669,7 @@ static int msm_release(struct inode *inode, struct file *filp)
 	list_for_each_entry_safe(node, temp, &tmp_head,
 			base.link) {
 		list_del(&node->base.link);
-		count = msm_event_client_count(dev, &node->event.info, false);
+		count = msm_event_client_count(dev, (struct drm_msm_event_req *)&node->event.info, false);
 
 		list_for_each_entry(tmp_node, &tmp_head, base.link) {
 			if (tmp_node->event.base.type ==
@@ -1672,7 +1679,7 @@ static int msm_release(struct inode *inode, struct file *filp)
 				count++;
 		}
 		if (!count)
-			msm_register_event(dev, &node->event.info, file_priv,
+			msm_register_event(dev, (struct drm_msm_event_req *)&node->event.info, file_priv,
 						false);
 		kfree(node);
 	}
@@ -1807,20 +1814,7 @@ int msm_ioctl_power_ctrl(struct drm_device *dev, void *data,
 	return rc;
 }
 
-static const struct drm_ioctl_desc msm_ioctls[] = {
-	DRM_IOCTL_DEF_DRV(MSM_GEM_NEW,      msm_ioctl_gem_new,      DRM_AUTH|DRM_RENDER_ALLOW),
-	DRM_IOCTL_DEF_DRV(MSM_GEM_CPU_PREP, msm_ioctl_gem_cpu_prep, DRM_AUTH|DRM_RENDER_ALLOW),
-	DRM_IOCTL_DEF_DRV(MSM_GEM_CPU_FINI, msm_ioctl_gem_cpu_fini, DRM_AUTH|DRM_RENDER_ALLOW),
-	DRM_IOCTL_DEF_DRV(MSM_GEM_MADVISE,  msm_ioctl_gem_madvise,  DRM_AUTH|DRM_RENDER_ALLOW),
-	DRM_IOCTL_DEF_DRV(SDE_WB_CONFIG, sde_wb_config, DRM_UNLOCKED|DRM_AUTH),
-	DRM_IOCTL_DEF_DRV(MSM_REGISTER_EVENT,  msm_ioctl_register_event,
-			  DRM_UNLOCKED),
-	DRM_IOCTL_DEF_DRV(MSM_DEREGISTER_EVENT,  msm_ioctl_deregister_event,
-			  DRM_UNLOCKED),
-	DRM_IOCTL_DEF_DRV(MSM_RMFB2, msm_ioctl_rmfb2, DRM_UNLOCKED),
-	DRM_IOCTL_DEF_DRV(MSM_POWER_CTRL, msm_ioctl_power_ctrl,
-			DRM_RENDER_ALLOW),
-};
+static const struct drm_ioctl_desc msm_ioctls[] = { };
 
 static const struct vm_operations_struct vm_ops = {
 	.fault = msm_gem_fault,
@@ -1850,27 +1844,11 @@ static struct drm_driver msm_driver = {
 	.open               = msm_open,
 	.postclose          = msm_postclose,
 	.lastclose          = msm_lastclose,
-	.irq_handler        = msm_irq,
-	.irq_preinstall     = msm_irq_preinstall,
-	.irq_postinstall    = msm_irq_postinstall,
-	.irq_uninstall      = msm_irq_uninstall,
-	.enable_vblank      = msm_enable_vblank,
-	.disable_vblank     = msm_disable_vblank,
-	.gem_free_object    = msm_gem_free_object,
-	.gem_vm_ops         = &vm_ops,
 	.dumb_create        = msm_gem_dumb_create,
 	.dumb_map_offset    = msm_gem_dumb_map_offset,
 	.prime_handle_to_fd = drm_gem_prime_handle_to_fd,
 	.prime_fd_to_handle = drm_gem_prime_fd_to_handle,
-	.gem_prime_export   = drm_gem_prime_export,
-	.gem_prime_import   = msm_gem_prime_import,
-	.gem_prime_res_obj  = msm_gem_prime_res_obj,
-	.gem_prime_pin      = msm_gem_prime_pin,
-	.gem_prime_unpin    = msm_gem_prime_unpin,
-	.gem_prime_get_sg_table = msm_gem_prime_get_sg_table,
 	.gem_prime_import_sg_table = msm_gem_prime_import_sg_table,
-	.gem_prime_vmap     = msm_gem_prime_vmap,
-	.gem_prime_vunmap   = msm_gem_prime_vunmap,
 	.gem_prime_mmap     = msm_gem_prime_mmap,
 	.ioctls             = msm_ioctls,
 	.num_ioctls         = ARRAY_SIZE(msm_ioctls),

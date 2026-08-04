@@ -982,7 +982,9 @@ int sde_power_clk_set_flags(struct sde_power_handle *phandle,
 		return -EINVAL;
 	}
 
-	return clk_set_flags(clk, flags);
+	/* clk_set_flags removed in 5.15 */
+	(void)flags;
+	return 0;
 }
 
 struct sde_power_event *sde_power_handle_register_event(

@@ -211,7 +211,7 @@ static struct dp_mst_bridge_state *dp_mst_get_bridge_atomic_state(
 static void dp_mst_sim_destroy_port(struct kref *ref)
 {
 	struct drm_dp_mst_port *port = container_of(ref,
-			struct drm_dp_mst_port, kref);
+			struct drm_dp_mst_port, topology_kref);
 	struct drm_dp_mst_topology_mgr *mgr = port->mgr;
 
 	if (port->cached_edid)
@@ -219,7 +219,7 @@ static void dp_mst_sim_destroy_port(struct kref *ref)
 
 	if (port->connector) {
 		mutex_lock(&mgr->destroy_connector_lock);
-		kref_get(&port->parent->kref);
+		kref_get(&port->parent->topology_kref);
 		list_add(&port->next, &mgr->destroy_connector_list);
 		mutex_unlock(&mgr->destroy_connector_lock);
 		schedule_work(&mgr->destroy_connector_work);
@@ -241,7 +241,7 @@ static void dp_mst_sim_add_port(struct dp_mst_private *mst,
 	port = kzalloc(sizeof(*port), GFP_KERNEL);
 	if (!port)
 		return;
-	kref_init(&port->kref);
+	kref_init(&port->topology_kref);
 	port->parent = mstb;
 	port->port_num = port_msg->port_number;
 	port->mgr = mstb->mgr;
@@ -258,7 +258,7 @@ static void dp_mst_sim_add_port(struct dp_mst_private *mst,
 	port->num_sdp_stream_sinks = port_msg->num_sdp_stream_sinks;
 
 	mutex_lock(&mstb->mgr->lock);
-	kref_get(&port->kref);
+	kref_get(&port->topology_kref);
 	list_add(&port->next, &mstb->ports);
 	mutex_unlock(&mstb->mgr->lock);
 
@@ -273,14 +273,14 @@ static void dp_mst_sim_add_port(struct dp_mst_private *mst,
 			mutex_lock(&mstb->mgr->lock);
 			list_del(&port->next);
 			mutex_unlock(&mstb->mgr->lock);
-			kref_put(&port->kref, dp_mst_sim_destroy_port);
+			kref_put(&port->topology_kref, dp_mst_sim_destroy_port);
 			goto put_port;
 		}
 		(*mstb->mgr->cbs->register_connector)(port->connector);
 	}
 
 put_port:
-	kref_put(&port->kref, dp_mst_sim_destroy_port);
+	kref_put(&port->topology_kref, dp_mst_sim_destroy_port);
 }
 
 static void dp_mst_sim_link_probe_work(struct work_struct *work)
@@ -543,7 +543,7 @@ static void dp_mst_sim_handle_hpd_irq(void *dp_display,
 			}
 		}
 
-		kref_put(&port->kref, dp_mst_sim_destroy_port);
+		kref_put(&port->topology_kref, dp_mst_sim_destroy_port);
 	}
 }
 
@@ -580,7 +580,7 @@ static int dp_mst_calc_pbn_mode(struct dp_display_mode *dp_mode)
 	bpp = dsc_en ? dp_mode->timing.comp_info.dsc_info.bpp :
 		dp_mode->timing.bpp;
 
-	pbn = drm_dp_calc_pbn_mode(dp_mode->timing.pixel_clk_khz, bpp);
+	pbn = drm_dp_calc_pbn_mode(dp_mode->timing.pixel_clk_khz, bpp, false);
 	pbn_fp = drm_fixp_from_fraction(pbn, 1);
 
 	DP_DEBUG("before overhead pbn:%d, bpp:%d\n", pbn, bpp);
@@ -633,7 +633,8 @@ static const struct dp_drm_mst_fw_helper_ops drm_dp_sim_mst_fw_helper_ops = {
 
 /* DP MST Bridge OPs */
 
-static int dp_mst_bridge_attach(struct drm_bridge *dp_bridge)
+static int dp_mst_bridge_attach(struct drm_bridge *dp_bridge,
+		enum drm_bridge_attach_flags flags)
 {
 	struct dp_mst_bridge *bridge;
 
@@ -1161,13 +1162,12 @@ int dp_mst_drm_bridge_init(void *data, struct drm_encoder *encoder)
 
 	priv = dev->dev_private;
 
-	rc = drm_bridge_attach(encoder, &bridge->base, NULL);
+	rc = drm_bridge_attach(encoder, &bridge->base, NULL, 0);
 	if (rc) {
 		DP_ERR("failed to attach bridge, rc=%d\n", rc);
 		goto end;
 	}
 
-	encoder->bridge = &bridge->base;
 	priv->bridges[priv->num_bridges++] = &bridge->base;
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
@@ -1176,7 +1176,8 @@ int dp_mst_drm_bridge_init(void *data, struct drm_encoder *encoder)
 		goto end;
 	}
 
-	drm_atomic_private_obj_init(&bridge->obj,
+	drm_atomic_private_obj_init(bridge->base.dev,
+				    &bridge->obj,
 				    &state->base,
 				    &dp_mst_bridge_state_funcs);
 
@@ -1475,7 +1476,7 @@ static int dp_mst_connector_atomic_check(struct drm_connector *connector,
 		}
 
 		bridge = to_dp_mst_bridge(
-				old_conn_state->best_encoder->bridge);
+				encoder_bridge(old_conn_state->best_encoder));
 
 		bridge_state = dp_mst_get_bridge_atomic_state(state, bridge);
 		if (IS_ERR(bridge_state)) {
@@ -1524,7 +1525,7 @@ mode_set:
 		}
 
 		bridge = to_dp_mst_bridge(
-				new_conn_state->best_encoder->bridge);
+				encoder_bridge(new_conn_state->best_encoder));
 
 		bridge_state = dp_mst_get_bridge_atomic_state(state, bridge);
 		if (IS_ERR(bridge_state)) {

@@ -5,6 +5,7 @@
 
 #define pr_fmt(fmt)	"[sde_rsc:%s:%d]: " fmt, __func__, __LINE__
 
+#include <linux/delay.h>
 #include <linux/kernel.h>
 #include <linux/debugfs.h>
 #include <linux/of.h>
@@ -524,7 +525,7 @@ static int sde_rsc_switch_to_cmd(struct sde_rsc_priv *rsc,
 	if (rsc->hw_ops.state_update) {
 		rc = rsc->hw_ops.state_update(rsc, SDE_RSC_CMD_STATE);
 		if (!rc)
-			rpmh_mode_solver_set(rsc->rpmh_dev, true);
+			/* rpmh_mode_solver_set removed in 5.15 */;
 	}
 
 vsync_wait:
@@ -577,7 +578,7 @@ static int sde_rsc_switch_to_clk(struct sde_rsc_priv *rsc,
 	if (rsc->hw_ops.state_update) {
 		rc = rsc->hw_ops.state_update(rsc, SDE_RSC_CLK_STATE);
 		if (!rc)
-			rpmh_mode_solver_set(rsc->rpmh_dev, false);
+			/* rpmh_mode_solver_set removed in 5.15 */;
 	}
 
 	/* indicate wait for vsync for cmd/vid to clk state switch */
@@ -664,8 +665,7 @@ static int sde_rsc_switch_to_vid(struct sde_rsc_priv *rsc,
 	if (rsc->hw_ops.state_update) {
 		rc = rsc->hw_ops.state_update(rsc, SDE_RSC_VID_STATE);
 		if (!rc)
-			rpmh_mode_solver_set(rsc->rpmh_dev,
-				rsc->version == SDE_RSC_REV_3 ? true : false);
+			/* rpmh_mode_solver_set removed in 5.15 */;
 	}
 
 vsync_wait:
@@ -743,7 +743,7 @@ static int sde_rsc_switch_to_idle(struct sde_rsc_priv *rsc,
 		rc = rsc->hw_ops.state_update(rsc, SDE_RSC_IDLE_STATE);
 		rsc->post_poms = false;
 		if (!rc)
-			rpmh_mode_solver_set(rsc->rpmh_dev, true);
+			/* rpmh_mode_solver_set removed in 5.15 */;
 	}
 
 	return rc;
@@ -1062,7 +1062,7 @@ int sde_rsc_client_trigger_vote(struct sde_rsc_client *caller_client,
 			sde_power_data_bus_set_quota(&rsc->phandle,
 				i, rsc->bw_config.ab_vote[i],
 				rsc->bw_config.ib_vote[i]);
-		rpmh_flush(rsc->rpmh_dev);
+		/* rpmh_flush removed in 5.15.148 */
 	}
 
 	if (rsc->hw_ops.bwi_status &&

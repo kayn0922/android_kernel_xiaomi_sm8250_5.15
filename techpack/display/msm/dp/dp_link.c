@@ -947,9 +947,11 @@ static int dp_link_psm_config(struct dp_link *dp_link,
 	link = container_of(dp_link, struct dp_link_private, dp_link);
 
 	if (enable)
-		ret = drm_dp_link_power_down(link->aux->drm_aux, link_info);
+		ret = drm_dp_dpcd_writeb(link->aux->drm_aux, DP_SET_POWER,
+			DP_SET_POWER_D3);
 	else
-		ret = drm_dp_link_power_up(link->aux->drm_aux, link_info);
+		ret = drm_dp_dpcd_writeb(link->aux->drm_aux, DP_SET_POWER,
+			DP_SET_POWER_D0);
 
 	if (ret)
 		DP_ERR("Failed to %s low power mode\n",

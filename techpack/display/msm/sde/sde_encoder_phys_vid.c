@@ -5,6 +5,7 @@
  */
 
 #define pr_fmt(fmt)	"[drm:%s:%d] " fmt, __func__, __LINE__
+#include <linux/delay.h>
 #include "sde_encoder_phys.h"
 #include "sde_hw_interrupts.h"
 #include "sde_core_irq.h"
@@ -323,7 +324,7 @@ static void _sde_encoder_phys_vid_setup_avr(
 	mode = phys_enc->cached_mode;
 	if (vid_enc->base.hw_intf->ops.avr_setup) {
 		struct intf_avr_params avr_params = {0};
-		u32 default_fps = mode.vrefresh;
+		u32 default_fps = drm_mode_vrefresh(&mode);
 		int ret;
 
 		if (!default_fps) {
@@ -462,7 +463,7 @@ static void sde_encoder_phys_vid_setup_timing_engine(
 exit:
 	if (phys_enc->parent_ops.get_qsync_fps)
 		phys_enc->parent_ops.get_qsync_fps(
-			phys_enc->parent, &qsync_min_fps, mode.vrefresh);
+			phys_enc->parent, &qsync_min_fps, drm_mode_vrefresh(&mode));
 
 	/* only panels which support qsync will have a non-zero min fps */
 	if (qsync_min_fps) {
@@ -1101,7 +1102,7 @@ static int sde_encoder_phys_vid_poll_for_active_region(
 	if (!programmable_fetch_get_num_lines(vid_enc, timing, false))
 		return 0;
 
-	poll_time_us = DIV_ROUND_UP(1000000, mode.vrefresh) / MAX_POLL_CNT;
+	poll_time_us = DIV_ROUND_UP(1000000, drm_mode_vrefresh(&mode)) / MAX_POLL_CNT;
 	v_inactive = timing->v_front_porch + timing->v_back_porch +
 						timing->vsync_pulse_width;
 

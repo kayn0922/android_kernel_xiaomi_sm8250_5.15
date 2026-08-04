@@ -23,6 +23,7 @@
 #include <linux/pm_domain.h>
 #include <linux/pm_qos.h>
 
+#include "drm_compat_5_15.h"
 #include "msm_drv.h"
 #include "msm_kms.h"
 #include "msm_mmu.h"

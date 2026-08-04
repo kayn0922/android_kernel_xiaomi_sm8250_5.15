@@ -1179,7 +1179,12 @@ int sde_format_check_modified_format(
 	}
 
 	fmt = to_sde_format(msm_fmt);
-	num_base_fmt_planes = drm_format_num_planes(fmt->base.pixel_format);
+		{
+		const struct drm_format_info *fi =
+			drm_format_info(fmt->base.pixel_format);
+
+		num_base_fmt_planes = fi ? fi->num_planes : 0;
+	}
 
 	ret = sde_format_get_plane_sizes(fmt, cmd->width, cmd->height,
 			&layout, cmd->pitches);

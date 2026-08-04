@@ -19,6 +19,7 @@
 #define __MSM_MMU_H__
 
 #include <linux/iommu.h>
+#include "drm_compat_5_15.h"
 
 struct msm_mmu;
 

@@ -253,7 +253,7 @@ u32 video_format)
 		if ((cea_mode != 0) && (cea_mode == video_format)) {
 			SDE_EDID_DEBUG("%s found match for %d ", __func__,
 			video_format);
-			mode->flags |= DRM_MODE_FLAG_SUPPORTS_YUV;
+			/* DRM_MODE_FLAG_SUPPORTS_YUV is CAF-only, removed in 5.15 */
 		}
 	}
 }
@@ -345,7 +345,6 @@ static void sde_edid_set_mode_format(
 struct drm_connector *connector, struct sde_edid_ctrl *edid_ctrl)
 {
 	const u8 *db = NULL;
-	struct drm_display_mode *mode;
 
 	SDE_EDID_DEBUG("%s +\n", __func__);
 	/* Set YUV mode support flags for YCbcr420VDB */
@@ -356,11 +355,7 @@ struct drm_connector *connector, struct sde_edid_ctrl *edid_ctrl)
 	else
 		SDE_EDID_DEBUG("YCbCr420 VDB is not present\n");
 
-	/* Set RGB supported on all modes where YUV is not set */
-	list_for_each_entry(mode, &connector->probed_modes, head) {
-		if (!(mode->flags & DRM_MODE_FLAG_SUPPORTS_YUV))
-			mode->flags |= DRM_MODE_FLAG_SUPPORTS_RGB;
-	}
+	/* DRM_MODE_FLAG_SUPPORTS_* are CAF-only, removed in 5.15 */
 
 
 	db = sde_edid_find_extended_tag_block(edid_ctrl->edid,
@@ -425,7 +420,6 @@ struct drm_connector *connector, struct sde_edid_ctrl *edid_ctrl)
 		}
 	}
 
-	disp_info->edid_hdmi_dc_modes |= hdmi_dc_yuv_modes;
 
 	SDE_EDID_DEBUG("%s -\n", __func__);
 }

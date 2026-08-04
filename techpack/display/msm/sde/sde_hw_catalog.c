@@ -3200,12 +3200,13 @@ static int _sde_get_ubwc_hbb(bool prop_exists[SDE_PROP_MAX],
 	if (num_dram_channels > MAX_NUM_CHANNELS)
 		return -EINVAL;
 
+	/* of_fdt_get_ddrrank/of_fdt_get_ddrhbb removed in 5.15 */
 	for (i = 0; i < num_dram_channels; i++)
-		num_ranks_per_channel[i] = of_fdt_get_ddrrank(i);
+		num_ranks_per_channel[i] = 0;
 
 	for (i = 0; i < num_dram_channels; i++) {
 		for (j = 0; j < num_ranks_per_channel[i]; j++)
-			hbb = max(hbb, of_fdt_get_ddrhbb(i, j));
+			hbb = max(hbb, 0);
 	}
 
 	if (hbb >= UBWC_HBB_OFFSET)

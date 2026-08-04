@@ -3237,7 +3237,7 @@ int mi_mipi_dsi_dcs_set_pwm_value(u16 dbv_value)
 		return -EINVAL;
 	}
 
-	rc = mipi_dsi_dcs_set_display_brightness_big_endian(&g_panel->mipi_device, dbv_value);
+	rc = mipi_dsi_dcs_set_display_brightness_large(&g_panel->mipi_device, dbv_value);
 	if (rc < 0)
 		pr_err("failed to update pwm value:%d\n", dbv_value);
 

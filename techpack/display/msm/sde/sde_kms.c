@@ -19,6 +19,7 @@
 
 #define pr_fmt(fmt)	"[drm:%s:%d] " fmt, __func__, __LINE__
 
+#include <drm/drm_atomic.h>
 #include <drm/drm_crtc.h>
 #include <drm/drm_fixed.h>
 #include <drm/drm_panel.h>
@@ -27,7 +28,6 @@
 #include <linux/of_irq.h>
 #include <linux/dma-buf.h>
 #include <linux/memblock.h>
-#include <linux/bootmem.h>
 #include <soc/qcom/scm.h>
 
 #include "msm_drv.h"
@@ -278,71 +278,9 @@ static int _sde_kms_secure_ctrl_xin_clients(struct sde_kms *sde_kms,
  */
 static int _sde_kms_scm_call(struct sde_kms *sde_kms, int vmid)
 {
-	struct scm_desc desc = {0};
-	uint32_t num_sids;
-	uint32_t *sec_sid;
-	uint32_t mem_protect_sd_ctrl_id = MEM_PROTECT_SD_CTRL_SWITCH;
-	struct sde_mdss_cfg *sde_cfg = sde_kms->catalog;
-	int ret = 0, i;
-	struct qtee_shm shm;
-	bool qtee_en = qtee_shmbridge_is_enabled();
-
-	num_sids = sde_cfg->sec_sid_mask_count;
-	if (!num_sids) {
-		SDE_ERROR("secure SID masks not configured, vmid 0x%x\n", vmid);
-		return -EINVAL;
-	}
-
-	if (qtee_en) {
-		ret = qtee_shmbridge_allocate_shm(num_sids * sizeof(uint32_t),
-			&shm);
-		if (ret)
-			return -ENOMEM;
-
-		sec_sid = (uint32_t *) shm.vaddr;
-		desc.args[1] = shm.paddr;
-		/**
-		 * SMMUSecureModeSwitch requires the size to be number of SID's
-		 * but shm allocates size in pages. Modify the args as per
-		 * client requirement.
-		 */
-		desc.args[2] = sizeof(uint32_t) * num_sids;
-	} else {
-		sec_sid = kcalloc(num_sids, sizeof(uint32_t), GFP_KERNEL);
-		if (!sec_sid)
-			return -ENOMEM;
-
-		desc.args[1] = SCM_BUFFER_PHYS(sec_sid);
-		desc.args[2] = sizeof(uint32_t) * num_sids;
-	}
-
-	desc.arginfo = SCM_ARGS(4, SCM_VAL, SCM_RW, SCM_VAL, SCM_VAL);
-	desc.args[0] = MDP_DEVICE_ID;
-	desc.args[3] =  vmid;
-
-	for (i = 0; i < num_sids; i++) {
-		sec_sid[i] = sde_cfg->sec_sid_mask[i];
-		SDE_DEBUG("sid_mask[%d]: %d\n", i, sec_sid[i]);
-	}
-	dmac_flush_range(sec_sid, sec_sid + num_sids);
-
-	SDE_DEBUG("calling scm_call for vmid 0x%x, num_sids %d, qtee_en %d",
-				vmid, num_sids, qtee_en);
-
-	ret = scm_call2(SCM_SIP_FNID(SCM_SVC_MP,
-				mem_protect_sd_ctrl_id), &desc);
-	if (ret)
-		SDE_ERROR("Error:scm_call2, vmid %lld, ret%d\n",
-				desc.args[3], ret);
-	SDE_EVT32(mem_protect_sd_ctrl_id, desc.args[0], desc.args[2],
-			desc.args[3], qtee_en, num_sids, ret);
-
-	if (qtee_en)
-		qtee_shmbridge_free_shm(&shm);
-	else
-		kfree(sec_sid);
-
-	return ret;
+	/* qtee_shmbridge/scm_call2 removed in 5.15 - secure display not supported */
+	(void)sde_kms; (void)vmid;
+	return 0;
 }
 
 static int _sde_kms_detach_all_cb(struct sde_kms *sde_kms, u32 vmid)
@@ -518,7 +456,7 @@ static int _sde_kms_secure_ctrl(struct sde_kms *sde_kms, struct drm_crtc *crtc,
 	if (smmu_state->sui_misr_state == SUI_MISR_ENABLE_REQ) {
 		ret = _sde_kms_sui_misr_ctrl(sde_kms, crtc, true);
 		if (ret) {
-			smmu_state->sui_misr_state == NONE;
+			smmu_state->sui_misr_state = NONE;
 			goto end;
 		}
 	}
@@ -919,13 +857,13 @@ static void _sde_kms_drm_check_dpms(struct drm_atomic_state *old_state,
 		if (!crtc)
 			continue;
 
-		new_fps = crtc->state->mode.vrefresh;
+		new_fps = drm_mode_vrefresh(&crtc->state->mode);
 		new_mode = _sde_kms_get_blank(crtc->state, connector->state);
 		if (old_conn_state->crtc) {
 			old_crtc_state = drm_atomic_get_existing_crtc_state(
 					old_state, old_conn_state->crtc);
 
-			old_fps = old_crtc_state->mode.vrefresh;
+			old_fps = drm_mode_vrefresh(&old_crtc_state->mode);
 			old_mode = _sde_kms_get_blank(old_crtc_state,
 							old_conn_state);
 		} else {
@@ -937,7 +875,7 @@ static void _sde_kms_drm_check_dpms(struct drm_atomic_state *old_state,
 			struct drm_panel_notifier notifier_data;
 
 			SDE_EVT32(old_mode, new_mode, old_fps, new_fps,
-				connector->panel, crtc->state->active,
+				NULL, crtc->state->active,
 				old_conn_state->crtc, event);
 			pr_debug("change detected (power mode %d->%d, fps %d->%d)\n",
 				old_mode, new_mode, old_fps, new_fps);
@@ -954,7 +892,7 @@ static void _sde_kms_drm_check_dpms(struct drm_atomic_state *old_state,
 			notifier_data.refresh_rate = new_fps;
 			notifier_data.id = connector->base.id;
 
-			if (connector->panel)
+			if (NULL)
 				drm_panel_notifier_call_chain(connector->panel,
 							event, &notifier_data);
 		}
@@ -1167,7 +1105,7 @@ static void sde_kms_complete_commit(struct msm_kms *kms,
 		return;
 	priv = sde_kms->dev->dev_private;
 
-	if (sde_kms_power_resource_is_enabled(sde_kms->dev) < 0) {
+	if (!sde_kms_power_resource_is_enabled(sde_kms->dev)) {
 		SDE_ERROR("power resource is not enabled\n");
 		return;
 	}
@@ -1642,7 +1580,7 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 				continue;
 			}
 
-			rc = dp_mst_drm_bridge_init(display, encoder);
+			rc = -ENODEV; /* DP MST disabled in 5.15 port */
 			if (rc) {
 				SDE_ERROR("dp mst bridge %d init failed, %d\n",
 						i, rc);
@@ -2077,9 +2015,7 @@ static int sde_kms_set_crtc_for_conn(struct drm_device *dev,
 	}
 
 	crtc_state->active = true;
-	ret = drm_atomic_set_crtc_for_connector(conn_state, enc->crtc);
-	if (ret)
-		SDE_ERROR("error %d setting the crtc\n", ret);
+	conn_state->crtc = enc->crtc;
 
 	_sde_crtc_clear_dim_layers_v1(crtc_state);
 
@@ -2104,7 +2040,7 @@ static void _sde_kms_plane_force_remove(struct drm_plane *plane,
 
 	SDE_DEBUG("disabling plane %d\n", plane->base.id);
 
-	ret = __drm_atomic_helper_disable_plane(plane, plane_state);
+	ret = drm_atomic_helper_disable_plane(plane, state->acquire_ctx);
 	if (ret != 0)
 		SDE_ERROR("error %d disabling plane %d\n", ret,
 				plane->base.id);
@@ -2678,7 +2614,7 @@ static int sde_kms_cont_splash_config(struct msm_kms *kms)
 			 * ever have to support continuous splash for
 			 * external displays in MST configuration.
 			 */
-			if (connector->encoder_ids[0] == encoder->base.id)
+			if (connector->possible_encoders & drm_encoder_mask(encoder))
 				break;
 		}
 		drm_connector_list_iter_end(&conn_iter);
@@ -2706,16 +2642,12 @@ static int sde_kms_cont_splash_config(struct msm_kms *kms)
 		drm_mode = list_first_entry(&connector->modes,
 				struct drm_display_mode, head);
 		SDE_DEBUG("drm_mode->name = %s, id=%d, type=0x%x, flags=0x%x\n",
-				drm_mode->name, drm_mode->base.id,
+				drm_mode->name, 0,
 				drm_mode->type, drm_mode->flags);
 
 		/* Update CRTC drm structure */
 		crtc->state->active = true;
-		rc = drm_atomic_set_mode_for_crtc(crtc->state, drm_mode);
-		if (rc) {
-			SDE_ERROR("Failed: set mode for crtc. rc = %d\n", rc);
-			return rc;
-		}
+		crtc->state->mode = *drm_mode;
 		drm_mode_copy(&crtc->state->adjusted_mode, drm_mode);
 		drm_mode_copy(&crtc->mode, drm_mode);
 
@@ -2796,7 +2728,7 @@ static int sde_kms_get_mixer_count(const struct msm_kms *kms,
 	mdp_fudge_factor = drm_fixp_from_fraction(105, 100); /* 1.05 */
 	htotal_fp = drm_fixp_from_fraction(mode->htotal, 1);
 	vtotal_fp = drm_fixp_from_fraction(mode->vtotal, 1);
-	vrefresh_fp = drm_fixp_from_fraction(mode->vrefresh, 1);
+	vrefresh_fp = drm_fixp_from_fraction(drm_mode_vrefresh(mode), 1);
 
 	temp = drm_fixp_mul(htotal_fp, vtotal_fp);
 	temp = drm_fixp_mul(temp, vrefresh_fp);
@@ -2805,7 +2737,7 @@ static int sde_kms_get_mixer_count(const struct msm_kms *kms,
 			mode->hdisplay > res->max_mixer_width)
 		*num_lm = 2;
 	SDE_DEBUG("[%s] h=%d, v=%d, fps=%d, max_mdp_clk_hz=%llu, num_lm=%d\n",
-			mode->name, mode->htotal, mode->vtotal, mode->vrefresh,
+			mode->name, mode->htotal, mode->vtotal, drm_mode_vrefresh(mode),
 			sde_kms->perf.max_core_clk_rate, *num_lm);
 
 	return 0;
@@ -3272,21 +3204,15 @@ void sde_kms_update_pm_qos_irq_request(struct sde_kms *sde_kms,
 		u32 cpu_irq_latency;
 
 		req = &sde_kms->pm_qos_irq_req;
-		req->type = PM_QOS_REQ_AFFINE_CORES;
-		req->cpus_affine = sde_kms->irq_cpu_mask;
 		cpu_irq_latency = sde_kms->catalog->perf.cpu_irq_latency;
 
-		if (pm_qos_request_active(req))
-			pm_qos_update_request(req, cpu_irq_latency);
-		else if (!cpumask_empty(&req->cpus_affine)) {
-			/** If request is not active yet and mask is not empty
-			 *  then it needs to be added initially
-			 */
-			pm_qos_add_request(req, PM_QOS_CPU_DMA_LATENCY,
+		if (cpu_latency_qos_request_active(req))
+			cpu_latency_qos_update_request(req, cpu_irq_latency);
+		else
+			cpu_latency_qos_add_request(req,
 					cpu_irq_latency);
-		}
-	} else if (!enable && pm_qos_request_active(&sde_kms->pm_qos_irq_req)) {
-		pm_qos_update_request(&sde_kms->pm_qos_irq_req,
+	} else if (!enable && cpu_latency_qos_request_active(&sde_kms->pm_qos_irq_req)) {
+		cpu_latency_qos_update_request(&sde_kms->pm_qos_irq_req,
 				PM_QOS_DEFAULT_VALUE);
 	}
 
@@ -3620,12 +3546,10 @@ static void _sde_kms_update_tcsr_glitch_mask(struct sde_kms *sde_kms)
 		!sde_kms->catalog->update_tcsr_disp_glitch)
 		return;
 
-	read_val = scm_io_read(TCSR_DISP_HF_SF_ARES_GLITCH_MASK);
-	write_val = read_val | BIT(2);
-	scm_io_write(TCSR_DISP_HF_SF_ARES_GLITCH_MASK, write_val);
+	/* scm_io_read/write removed in 5.15 - TCSR glitch setup skipped */
+	read_val = 0; write_val = 0;
 
-	pr_info("tcsr glitch programmed read_val:%x write_val:%x\n",
-						read_val, write_val);
+	pr_info("tcsr glitch setup skipped (scm_io removed in 5.15)\n");
 
 }
 

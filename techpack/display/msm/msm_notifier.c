@@ -11,6 +11,7 @@
 #include <linux/sched.h>
 
 #include <drm/drm_panel.h>
+#include "drm_compat_5_15.h"
 #include "sde_dbg.h"
 
 struct msm_display_fps_info {
@@ -95,7 +96,8 @@ static int msm_notifier_fps_chg_callback(struct notifier_block *nb,
 				notifier_data->refresh_rate, max_fps);
 
 		active_displays->max_fps = max_fps;
-		sched_set_refresh_rate(max_fps);
+		/* CAF-only API removed in 5.15 */
+		(void)max_fps;
 	}
 
 	return 0;
@@ -106,8 +108,10 @@ static int msm_notifier_remove(struct platform_device *pdev)
 	struct msm_display_fps_info *display;
 	struct notifier_info *info = platform_get_drvdata(pdev);
 
-	list_for_each_entry(display, &active_displays->list, list)
-		drm_panel_notifier_unregister(display->panel, &info->notifier);
+	list_for_each_entry(display, &active_displays->list, list) {
+		/* drm_panel_notifier_* removed in 5.15 */
+		(void)display; (void)info;
+	}
 
 	return 0;
 }
@@ -166,7 +170,8 @@ static int msm_notifier_probe(struct platform_device *pdev)
 			list_add(&display_fps_info->list,
 					&active_displays->list);
 
-			drm_panel_notifier_register(panel, &info->notifier);
+			/* drm_panel_notifier_* removed in 5.15 */
+			(void)panel; (void)info;
 		}
 	}
 
@@ -174,8 +179,10 @@ static int msm_notifier_probe(struct platform_device *pdev)
 
 	return ret;
 fail:
-	list_for_each_entry(display, &active_displays->list, list)
-		drm_panel_notifier_unregister(display->panel, &info->notifier);
+	list_for_each_entry(display, &active_displays->list, list) {
+		/* drm_panel_notifier_* removed in 5.15 */
+		(void)display; (void)info;
+	}
 
 	devm_kfree(&pdev->dev, active_displays);
 end:
@@ -212,3 +219,10 @@ static void __exit msm_notifier_unregister(void)
 
 late_initcall(msm_notifier_register);
 module_exit(msm_notifier_unregister);
+
+/* CAF MI blank-event notifier has no 5.15 equivalent (declared in
+ * include/drm/drm_notifier_mi.h) - provide a no-op implementation */
+int mi_drm_notifier_call_chain(unsigned long val, void *v)
+{
+	return 0;
+}

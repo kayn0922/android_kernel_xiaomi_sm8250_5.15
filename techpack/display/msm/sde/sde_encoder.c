@@ -18,6 +18,7 @@
  */
 
 #define pr_fmt(fmt)	"[drm:%s:%d] " fmt, __func__, __LINE__
+#include <linux/delay.h>
 #include <linux/kthread.h>
 #include <linux/debugfs.h>
 #include <linux/seq_file.h>
@@ -365,26 +366,17 @@ static void _sde_encoder_pm_qos_add_request(struct drm_encoder *drm_enc,
 {
 	struct sde_encoder_virt *sde_enc = to_sde_encoder_virt(drm_enc);
 	struct pm_qos_request *req;
-	u32 cpu_mask;
 	u32 cpu_dma_latency;
-	int cpu;
 
 	if (!sde_kms->catalog || !sde_kms->catalog->perf.cpu_mask)
 		return;
 
-	cpu_mask = sde_kms->catalog->perf.cpu_mask;
 	cpu_dma_latency = sde_kms->catalog->perf.cpu_dma_latency;
 
 	req = &sde_enc->pm_qos_cpu_req;
-	req->type = PM_QOS_REQ_AFFINE_CORES;
-	cpumask_empty(&req->cpus_affine);
-	for_each_possible_cpu(cpu) {
-		if ((1 << cpu) & cpu_mask)
-			cpumask_set_cpu(cpu, &req->cpus_affine);
-	}
-	pm_qos_add_request(req, PM_QOS_CPU_DMA_LATENCY, cpu_dma_latency);
+	cpu_latency_qos_add_request(req, cpu_dma_latency);
 
-	SDE_EVT32_VERBOSE(DRMID(drm_enc), cpu_mask, cpu_dma_latency);
+	SDE_EVT32_VERBOSE(DRMID(drm_enc), cpu_dma_latency);
 }
 
 static void _sde_encoder_pm_qos_remove_request(struct drm_encoder *drm_enc,
@@ -395,7 +387,7 @@ static void _sde_encoder_pm_qos_remove_request(struct drm_encoder *drm_enc,
 	if (!sde_kms->catalog || !sde_kms->catalog->perf.cpu_mask)
 		return;
 
-	pm_qos_remove_request(&sde_enc->pm_qos_cpu_req);
+	cpu_latency_qos_remove_request(&sde_enc->pm_qos_cpu_req);
 }
 
 static bool _sde_encoder_is_autorefresh_enabled(
@@ -1222,11 +1214,11 @@ static int sde_encoder_virt_atomic_check(
 		msm_is_mode_seamless_dms(adj_mode) ||
 		msm_is_mode_seamless_dyn_clk(adj_mode))) {
 		SDE_ERROR("invalid qsync update during modeset priv flag:%x\n",
-			adj_mode->private_flags);
+			adj_mode->flags);
 		return -EINVAL;
 	}
 
-	SDE_EVT32(DRMID(drm_enc), adj_mode->flags, adj_mode->private_flags);
+	SDE_EVT32(DRMID(drm_enc), adj_mode->flags, adj_mode->flags);
 
 	return ret;
 }
@@ -4734,7 +4726,7 @@ static void sde_encoder_touch_notify_work_handler(struct kthread_work *work)
 
 	drm_enc = &sde_enc->base;
 
-	c_bridge = container_of(drm_enc->bridge, struct dsi_bridge, base);
+	c_bridge = container_of(drm_bridge_chain_get_first_bridge(drm_enc), struct dsi_bridge, base);
 	if (c_bridge)
 		dsi_display = c_bridge->display;
 }
@@ -5148,8 +5140,8 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool is_error)
 		_sde_encoder_reset_ctl_hw(drm_enc);
 
 	if (sde_enc->disp_info.intf_type == DRM_MODE_CONNECTOR_DSI
-		&& drm_enc->bridge)
-		bridge = container_of(drm_enc->bridge, struct dsi_bridge, base);
+		&& drm_bridge_chain_get_first_bridge(drm_enc))
+		bridge = container_of(drm_bridge_chain_get_first_bridge(drm_enc), struct dsi_bridge, base);
 	if (bridge) {
 		adj_mode = bridge->dsi_mode;
 		dsi_display = bridge->display;
@@ -6320,7 +6312,7 @@ int sde_encoder_update_caps_for_cont_splash(struct drm_encoder *encoder,
 			drm_mode->hdisplay, drm_mode->vdisplay);
 	drm_set_preferred_mode(conn, drm_mode->hdisplay, drm_mode->vdisplay);
 
-	if (encoder->bridge) {
+	if (drm_bridge_chain_get_first_bridge(encoder)) {
 		SDE_DEBUG_ENC(sde_enc, "Bridge mapped to encoder\n");
 		/*
 		 * For cont-splash use case, we update the mode
@@ -6330,9 +6322,9 @@ int sde_encoder_update_caps_for_cont_splash(struct drm_encoder *encoder,
 		 * be updated with the current drm mode by
 		 * calling the bridge mode set ops.
 		 */
-		if (encoder->bridge->funcs) {
+		if (drm_bridge_chain_get_first_bridge(encoder)->funcs) {
 			SDE_DEBUG_ENC(sde_enc, "calling mode_set\n");
-			encoder->bridge->funcs->mode_set(encoder->bridge,
+			drm_bridge_chain_get_first_bridge(encoder)->funcs->mode_set(drm_bridge_chain_get_first_bridge(encoder),
 						drm_mode, drm_mode);
 		}
 	} else {

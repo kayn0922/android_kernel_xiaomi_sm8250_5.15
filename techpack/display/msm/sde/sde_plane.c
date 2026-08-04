@@ -19,6 +19,7 @@
 
 #define pr_fmt(fmt)	"[drm:%s:%d] " fmt, __func__, __LINE__
 
+#include <drm/drm_fourcc.h>
 #include <linux/debugfs.h>
 #include <linux/dma-buf.h>
 #include <uapi/drm/sde_drm.h>
@@ -272,7 +273,7 @@ static void _sde_plane_set_qos_lut(struct drm_plane *plane,
 		return;
 	}
 
-	frame_rate = crtc->mode.vrefresh;
+	frame_rate = drm_mode_vrefresh(&crtc->mode);
 	perf = &psde->catalog->perf;
 	qos_count = perf->qos_refresh_count;
 	while (qos_count && perf->qos_refresh_rate) {
@@ -466,7 +467,7 @@ static void _sde_plane_set_ot_limit(struct drm_plane *plane,
 	ot_params.width = psde->pipe_cfg.src_rect.w;
 	ot_params.height = psde->pipe_cfg.src_rect.h;
 	ot_params.is_wfd = !psde->is_rt_pipe;
-	ot_params.frame_rate = crtc->mode.vrefresh;
+	ot_params.frame_rate = drm_mode_vrefresh(&crtc->mode);
 	ot_params.vbif_idx = VBIF_RT;
 	ot_params.clk_ctrl = psde->pipe_hw->cap->clk_ctrl;
 	ot_params.rd = true;
@@ -1270,10 +1271,15 @@ static void _sde_plane_setup_scaler(struct sde_plane *psde,
 		sde_plane_get_property(pstate, PLANE_PROP_V_DECIMATE);
 
 	/* don't chroma subsample if decimating */
-	chroma_subsmpl_h = psde->pipe_cfg.horz_decimation ? 1 :
-		drm_format_horz_chroma_subsampling(fmt->base.pixel_format);
-	chroma_subsmpl_v = psde->pipe_cfg.vert_decimation ? 1 :
-		drm_format_vert_chroma_subsampling(fmt->base.pixel_format);
+	{
+		const struct drm_format_info *fmt_info =
+			drm_format_info(fmt->base.pixel_format);
+
+		chroma_subsmpl_h = psde->pipe_cfg.horz_decimation ? 1 :
+			(fmt_info ? fmt_info->hsub : 1);
+		chroma_subsmpl_v = psde->pipe_cfg.vert_decimation ? 1 :
+			(fmt_info ? fmt_info->vsub : 1);
+	}
 
 	/* update scaler */
 	if (psde->features & BIT(SDE_SSPP_SCALER_QSEED3) ||
@@ -2728,16 +2734,23 @@ modeset_update:
 }
 
 static int sde_plane_atomic_check(struct drm_plane *plane,
-		struct drm_plane_state *state)
+		struct drm_atomic_state *atomic_state)
 {
 	int ret = 0;
 	struct sde_plane *psde;
 	struct sde_plane_state *pstate;
+	struct drm_plane_state *state;
 
-	if (!plane || !state) {
+	if (!plane || !atomic_state) {
 		SDE_ERROR("invalid arg(s), plane %d state %d\n",
-				!plane, !state);
+				!plane, !atomic_state);
 		ret = -EINVAL;
+		goto exit;
+	}
+
+	state = drm_atomic_get_plane_state(atomic_state, plane);
+	if (IS_ERR(state)) {
+		ret = PTR_ERR(state);
 		goto exit;
 	}
 
@@ -3370,10 +3383,11 @@ int sde_plane_is_fod_layer(const struct drm_plane_state *drm_state)
 }
 
 static void sde_plane_atomic_update(struct drm_plane *plane,
-				struct drm_plane_state *old_state)
+				struct drm_atomic_state *atomic_state)
 {
 	struct sde_plane *psde;
 	struct drm_plane_state *state;
+	struct drm_plane_state *old_state;
 	struct sde_plane_state *pstate;
 
 	if (!plane) {
@@ -3385,6 +3399,9 @@ static void sde_plane_atomic_update(struct drm_plane *plane,
 	}
 
 	psde = to_sde_plane(plane);
+	old_state = atomic_state ?
+		drm_atomic_get_old_plane_state(atomic_state, plane) :
+		plane->state;
 	state = plane->state;
 	pstate = to_sde_plane_state(state);
 
@@ -3427,7 +3444,7 @@ void sde_plane_restore(struct drm_plane *plane)
 	SDE_DEBUG_PLANE(psde, "\n");
 
 	/* last plane state is same as current state */
-	sde_plane_atomic_update(plane, plane->state);
+	sde_plane_atomic_update(plane, NULL);
 }
 
 uint32_t sde_plane_get_mi_layer_info(const struct drm_plane_state *drm_state)
@@ -4161,7 +4178,7 @@ static void sde_plane_destroy(struct drm_plane *plane)
 		msm_property_destroy(&psde->property_info);
 		mutex_destroy(&psde->lock);
 
-		drm_plane_helper_disable(plane, NULL);
+		drm_plane_force_disable(plane);
 
 		/* this will destroy the states as well */
 		drm_plane_cleanup(plane);

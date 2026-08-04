@@ -8,6 +8,7 @@
 
 #include <drm/msm_drm.h>
 
+#include "drm_compat_5_15.h"
 #include "dp_aux.h"
 #include "dp_link.h"
 #include "dp_usbpd.h"

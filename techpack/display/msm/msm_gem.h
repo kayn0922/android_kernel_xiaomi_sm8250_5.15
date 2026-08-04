@@ -18,6 +18,9 @@
 #ifndef __MSM_GEM_H__
 #define __MSM_GEM_H__
 
+#include <linux/dma-resv.h>
+#include "drm_compat_5_15.h"
+
 #include <linux/kref.h>
 #include <linux/reservation.h>
 #include "msm_drv.h"

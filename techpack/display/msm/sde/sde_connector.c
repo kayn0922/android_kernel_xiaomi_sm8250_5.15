@@ -88,9 +88,8 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 	c_conn = bl_get_data(bd);
 	display = (struct dsi_display *) c_conn->display;
 
-	if((display->panel->mi_cfg.panel_id == 0x4C38314100420400) && (bd->thermal_brightness_limit != 0)) {
-		brightness = (brightness <= bd->thermal_brightness_limit) ? brightness : bd->thermal_brightness_limit;
-		bd->props.brightness = brightness;
+	if ((0)) {
+		/* CAF thermal brightness_limit removed in 5.15 */
 	}
 
 	if ((bd->props.power != FB_BLANK_UNBLANK) ||
@@ -176,15 +175,8 @@ static int sde_backlight_setup(struct sde_connector *c_conn,
 		return -ENODEV;
 	}
 	display_count++;
-	rc = sde_backlight_clone_setup(c_conn, dev->dev, c_conn->bl_device);
-	if (rc) {
-		SDE_ERROR("Failed to register backlight_clone_cdev: %ld\n",
-				    PTR_ERR(c_conn->cdev_clone));
-		backlight_clone_cdev_unregister(c_conn->cdev_clone);
-		backlight_device_unregister(c_conn->bl_device);
-		c_conn->bl_device = NULL;
-		return -ENODEV;
-	}
+	rc = 0;
+	/* backlight clone cdev (thermal limit) is CAF-only, removed in 5.15 */
 	return 0;
 }
 
@@ -1395,7 +1387,8 @@ void sde_connector_destroy(struct drm_connector *connector)
 	if (c_conn->blob_ext_hdr)
 		drm_property_blob_put(c_conn->blob_ext_hdr);
 	if (c_conn->cdev_clone)
-		backlight_clone_cdev_unregister(c_conn->cdev_clone);
+		/* backlight clone cdev removed in 5.15 */
+		(void)c_conn->cdev_clone;
 	if (c_conn->bl_device)
 		backlight_device_unregister(c_conn->bl_device);
 	drm_connector_unregister(connector);
@@ -1699,7 +1692,7 @@ static int _sde_connector_set_ext_hdr_info(
 		goto end;
 	}
 
-	if (!connector->hdr_supported) {
+	if (!0) {
 		SDE_ERROR_CONN(c_conn, "sink doesn't support HDR\n");
 		rc = -ENOTSUPP;
 		goto end;
@@ -1719,7 +1712,7 @@ static int _sde_connector_set_ext_hdr_info(
 	if (!hdr_meta->hdr_plus_payload_size || !hdr_meta->hdr_plus_payload)
 		goto skip_dhdr;
 
-	if (!connector->hdr_plus_app_ver) {
+	if (!0) {
 		SDE_ERROR_CONN(c_conn, "sink doesn't support dynamic HDR\n");
 		rc = -ENOTSUPP;
 		goto end;
@@ -2011,13 +2004,13 @@ static void sde_connector_update_hdr_props(struct drm_connector *connector)
 	struct sde_connector *c_conn = to_sde_connector(connector);
 	struct drm_msm_ext_hdr_properties hdr = {0};
 
-	hdr.hdr_metadata_type_one = connector->hdr_metadata_type_one ? 1 : 0;
-	hdr.hdr_supported = connector->hdr_supported ? 1 : 0;
-	hdr.hdr_eotf = connector->hdr_eotf;
-	hdr.hdr_max_luminance = connector->hdr_max_luminance;
-	hdr.hdr_avg_luminance = connector->hdr_avg_luminance;
-	hdr.hdr_min_luminance = connector->hdr_min_luminance;
-	hdr.hdr_plus_supported = connector->hdr_plus_app_ver;
+	hdr.hdr_metadata_type_one = 0 ? 1 : 0;
+	hdr.hdr_supported = 0 ? 1 : 0;
+	hdr.hdr_eotf = 0;
+	hdr.hdr_max_luminance = 0;
+	hdr.hdr_avg_luminance = 0;
+	hdr.hdr_min_luminance = 0;
+	hdr.hdr_plus_supported = 0;
 
 	msm_property_set_blob(&c_conn->property_info, &c_conn->blob_ext_hdr,
 			&hdr, sizeof(hdr), CONNECTOR_PROP_EXT_HDR_INFO);
@@ -2031,7 +2024,7 @@ static void sde_connector_update_colorspace(struct drm_connector *connector)
 			sde_connector_get_propinfo(connector),
 			sde_connector_get_property_state(connector->state),
 			CONNECTOR_PROP_SUPPORTED_COLORSPACES,
-				connector->color_enc_fmt);
+				0);
 
 	if (ret)
 		SDE_ERROR("failed to set colorspace property for connector\n");
@@ -2376,19 +2369,13 @@ static int sde_connector_init_debugfs(struct drm_connector *connector)
 				&sde_connector->esd_status_interval);
 	}
 
-	if (!debugfs_create_bool("fb_kmap", 0600, connector->debugfs_entry,
-			&sde_connector->fb_kmap)) {
-		SDE_ERROR("failed to create connector fb_kmap\n");
-		return -ENOMEM;
-	}
+	debugfs_create_bool("fb_kmap", 0600, connector->debugfs_entry,
+			&sde_connector->fb_kmap);
 
 	if (sde_connector->ops.cmd_transfer) {
-		if (!debugfs_create_file("tx_cmd", 0600,
+		debugfs_create_file("tx_cmd", 0600,
 			connector->debugfs_entry,
-			connector, &conn_cmd_tx_fops)) {
-			SDE_ERROR("failed to create connector cmd_tx\n");
-			return -ENOMEM;
-		}
+			connector, &conn_cmd_tx_fops);
 	}
 
 	return 0;
@@ -2531,9 +2518,10 @@ sde_connector_best_encoder(struct drm_connector *connector)
 
 static struct drm_encoder *
 sde_connector_atomic_best_encoder(struct drm_connector *connector,
-		struct drm_connector_state *connector_state)
+		struct drm_atomic_state *state)
 {
 	struct sde_connector *c_conn;
+	struct drm_connector_state *connector_state;
 	struct drm_encoder *encoder = NULL;
 
 	if (!connector) {
@@ -2542,6 +2530,7 @@ sde_connector_atomic_best_encoder(struct drm_connector *connector,
 	}
 
 	c_conn = to_sde_connector(connector);
+	connector_state = drm_atomic_get_new_connector_state(state, connector);
 
 	if (c_conn->ops.atomic_best_encoder)
 		encoder = c_conn->ops.atomic_best_encoder(connector,
@@ -2553,15 +2542,17 @@ sde_connector_atomic_best_encoder(struct drm_connector *connector,
 }
 
 static int sde_connector_atomic_check(struct drm_connector *connector,
-		struct drm_connector_state *new_conn_state)
+		struct drm_atomic_state *state)
 {
 	struct sde_connector *c_conn;
+	struct drm_connector_state *new_conn_state;
 
 	if (!connector) {
 		SDE_ERROR("invalid connector\n");
 		return -EINVAL;
 	}
 
+	new_conn_state = drm_atomic_get_new_connector_state(state, connector);
 	if (!new_conn_state) {
 		SDE_ERROR("invalid connector state\n");
 		return -EINVAL;
@@ -3028,7 +3019,7 @@ static int _sde_connector_install_properties(struct drm_device *dev,
 			      CONNECTOR_PROP_EXT_HDR_INFO);
 
 		/* create and attach colorspace property for DP */
-		if (!drm_mode_create_colorspace_property(connector))
+		if (!drm_mode_create_dp_colorspace_property(connector))
 			drm_object_attach_property(&connector->base,
 				connector->colorspace_property, 0);
 	}
@@ -3136,7 +3127,7 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 
 	spin_lock_init(&c_conn->event_lock);
 
-	c_conn->base.panel = panel;
+	/* c_conn->base.panel = panel; -- panel field removed in 5.15 */
 	c_conn->connector_type = connector_type;
 	c_conn->encoder = encoder;
 	c_conn->display = display;
@@ -3393,12 +3384,12 @@ void sde_connector_mi_get_current_alpha(struct drm_connector *connector, uint32_
 	struct dsi_bridge *c_bridge = NULL;
 	struct dsi_panel_mi_cfg *mi_cfg = NULL;
 
-	if (!connector || !connector->encoder || !connector->encoder->bridge) {
+	if (!connector || !connector->encoder || !drm_bridge_chain_get_first_bridge(connector->encoder)) {
 		SDE_ERROR("Invalid connector/encoder/bridge ptr\n");
 		return;
 	}
 
-	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
+	c_bridge =  to_dsi_bridge(drm_bridge_chain_get_first_bridge(connector->encoder));
 	display = c_bridge->display;
 	if (!display || !display->panel) {
 		SDE_ERROR("invalid display/panel ptr\n");
@@ -3417,12 +3408,12 @@ void sde_connector_mi_get_current_backlight(struct drm_connector *connector, uin
 	struct dsi_display *display = NULL;
 	struct dsi_bridge *c_bridge = NULL;
 
-	if (!connector || !connector->encoder || !connector->encoder->bridge) {
+	if (!connector || !connector->encoder || !drm_bridge_chain_get_first_bridge(connector->encoder)) {
 		SDE_ERROR("Invalid connector/encoder/bridge ptr\n");
 		return;
 	}
 
-	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
+	c_bridge =  to_dsi_bridge(drm_bridge_chain_get_first_bridge(connector->encoder));
 	display = c_bridge->display;
 	if (!display || !display->panel) {
 		SDE_ERROR("invalid display/panel ptr\n");

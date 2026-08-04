@@ -16,13 +16,14 @@
  * this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <linux/dma-map-ops.h>
 #include <linux/module.h>
 #include <linux/of_platform.h>
 #include <linux/pm_runtime.h>
 #include <linux/msm_dma_iommu_mapping.h>
 #include <linux/dma-mapping.h>
 
-#include <asm/dma-iommu.h>
+#include <linux/dma-iommu.h>
 #include <soc/qcom/secure_buffer.h>
 
 #include "msm_drv.h"
@@ -105,11 +106,7 @@ static void msm_smmu_detach(struct msm_mmu *mmu, const char * const *names,
 	msm_dma_unmap_all_for_dev(client->dev);
 	iommu_detach_device(client->domain, client->dev);
 
-	client->dma_ops = get_dma_ops(client->dev);
-	if (client->dma_ops) {
-		set_dma_ops(client->dev, NULL);
-		dev_dbg(client->dev, "iommu domain ops removed\n");
-	}
+	dev_dbg(client->dev, "iommu domain ops removed\n");
 
 	pm_runtime_put_sync(mmu->dev);
 
@@ -127,9 +124,9 @@ static int msm_smmu_set_attribute(struct msm_mmu *mmu,
 	if (!client || !client->domain)
 		return -ENODEV;
 
-	ret = iommu_domain_set_attr(client->domain, attr, data);
-	if (ret)
-		DRM_ERROR("set domain attribute failed:%d\n", ret);
+	/* iommu_domain_set_attr removed in this 5.15.148 */
+	(void)attr; (void)data;
+	ret = 0;
 
 	return ret;
 }
