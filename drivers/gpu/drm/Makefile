@@ -99,7 +99,10 @@ obj-$(CONFIG_DRM_SUN4I) += sun4i/
 obj-y			+= tilcdc/
 obj-$(CONFIG_DRM_QXL) += qxl/
 obj-$(CONFIG_DRM_VIRTIO_GPU) += virtio/
-obj-$(CONFIG_DRM_MSM) += msm/
+# Upstream drm/msm shares CONFIG_DRM_MSM with the ported CAF techpack display
+# (techpack/display/msm). Both build msm_drv/msm_drm objects, so only the techpack
+# display is built; CONFIG_DRM_MSM_UPSTREAM is never set.
+obj-$(CONFIG_DRM_MSM_UPSTREAM) += msm/
 obj-$(CONFIG_DRM_TEGRA) += tegra/
 obj-$(CONFIG_DRM_STM) += stm/
 obj-$(CONFIG_DRM_STI) += sti/

@@ -221,6 +221,24 @@ config ARCH_KONA
 	help
 	  This enables support for the Qualcomm Snapdragon 865 (SM8250/Kona).
 
+config MACH_XIAOMI
+	bool "Xiaomi devices"
+	depends on ARCH_QCOM
+	help
+	  This enables support for Xiaomi devices using Qualcomm SoCs.
+
+config MACH_XIAOMI_SM8250
+	bool "Xiaomi SM8250 (Kona) devices"
+	depends on MACH_XIAOMI
+	help
+	  This enables support for Xiaomi devices using Snapdragon 865 (SM8250).
+
+config BUILD_ARM64_DT_OVERLAY
+	bool "Build ARM64 Device Tree Overlays"
+	depends on ARCH_QCOM
+	help
+	  This enables building DT overlays (dtbo) for ARM64 Qualcomm devices.
+
 config ARCH_REALTEK
 	bool "Realtek Platforms"
 	select RESET_CONTROLLER

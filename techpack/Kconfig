@@ -1,23 +1,51 @@
 menu "Tech packages"
 
+# SDE core configs for the ported techpack display (not present in 5.15 GKI)
+source "techpack/display/Kconfig"
+
+config TECHPACK_AUDIO
+    tristate "MSM Audio drivers"
+    help
+      MSM audio drivers including SOC, DSP, IPC, and ASOC subsystems.
+
+config TECHPACK_CAMERA
+    tristate "Spectra Camera drivers"
+    depends on ARCH_KONA
+    help
+      Spectra camera drivers for the camera subsystem.
+
+config TECHPACK_VIDEO
+    tristate "MSM Video drivers"
+    depends on ARCH_KONA
+    help
+      MSM video encoding/decoding drivers.
+
+config TECHPACK_DATA
+    tristate "MSM Data drivers"
+    help
+      MSM data drivers including RMNET and EMAC.
+
 source "techpack/data/Kconfig"
 
 menu "Camera packages"
 
 config TECHPACK_CAMERA_XIAOMI
-    bool "Xiaomi camera"
+    tristate "Xiaomi camera"
+    depends on TECHPACK_CAMERA
     help
-      Xiaomi camera
+      Xiaomi camera extensions.
 
 config TECHPACK_CAMERA_XIAOMI_CAS
-    bool "Xiaomi camera CAS"
+    tristate "Xiaomi camera CAS"
+    depends on TECHPACK_CAMERA
     help
-      Xiaomi camera CAS
+      Xiaomi camera CAS extensions.
 
 config TECHPACK_CAMERA_XIAOMI_TABLET
-    bool "Xiaomi camera tablet"
+    tristate "Xiaomi camera tablet"
+    depends on TECHPACK_CAMERA
     help
-      Xiaomi camera tablet
+      Xiaomi camera tablet extensions.
 
 endmenu
 

@@ -1,0 +1,28 @@
+# CAF (CodeAurora) display sub-options for the ported techpack display driver.
+#
+# The techpack display (techpack/display/msm) is built under CONFIG_DRM_MSM.
+# Its Makefile gates the SDE core objects on DRM_MSM_SDE / DRM_SDE_WB /
+# DRM_SDE_RSC / DSI_PARSER, but those symbols do not exist in the 5.15 GKI
+# kernel (upstream Kconfig only defines DRM_MSM_DP/DSI), so without this file
+# the SDE display engine would never be compiled and CONFIG_DRM_MSM=y would
+# fail to link (msm_drv.c calls sde_kms_init() unconditionally).
+
+config DRM_MSM_SDE
+	bool "SDE display engine"
+	depends on DRM_MSM
+	default y
+
+config DRM_SDE_WB
+	bool "SDE writeback support"
+	depends on DRM_MSM_SDE
+	default y
+
+config DRM_SDE_RSC
+	bool "SDE resource state coordinator"
+	depends on DRM_MSM_SDE
+	default y
+
+config DSI_PARSER
+	bool "DSI panel parameter parser"
+	depends on DRM_MSM_DSI
+	default y
