@@ -571,8 +571,11 @@ int dwc3_drd_init(struct dwc3 *dwc)
 		return dwc3_setup_role_switch(dwc);
 
 	dwc->edev = dwc3_get_extcon(dwc);
-	if (IS_ERR(dwc->edev))
-		return PTR_ERR(dwc->edev);
+	if (IS_ERR(dwc->edev)) {
+		/* 移植修复:4.19 DT extcon(pdphy/eud)无 5.15 驱动,忽略 */
+		dev_warn(dwc->dev, "no extcon device, continuing without it\n");
+		dwc->edev = NULL;
+	}
 
 	if (dwc->edev) {
 		dwc->edev_nb.notifier_call = dwc3_drd_notifier;

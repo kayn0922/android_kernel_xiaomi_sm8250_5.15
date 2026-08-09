@@ -163,9 +163,14 @@ static int dwc3_qcom_register_extcon(struct dwc3_qcom *qcom)
 	if (!of_property_read_bool(dev->of_node, "extcon"))
 		return 0;
 
+	/* 移植修复:4.19 DT 的 extcon 指向 pdphy/eud(5.15 无驱动),
+	 * 获取失败时降级为无 extcon(不阻塞 probe) */
 	qcom->edev = extcon_get_edev_by_phandle(dev, 0);
-	if (IS_ERR(qcom->edev))
-		return PTR_ERR(qcom->edev);
+	if (IS_ERR(qcom->edev)) {
+		dev_warn(dev, "no extcon device, disabling extcon support\n");
+		qcom->edev = NULL;
+		return 0;
+	}
 
 	qcom->vbus_nb.notifier_call = dwc3_qcom_vbus_notifier;
 
@@ -205,30 +210,38 @@ static int dwc3_qcom_register_extcon(struct dwc3_qcom *qcom)
 
 static int dwc3_qcom_interconnect_enable(struct dwc3_qcom *qcom)
 {
-	int ret;
+	int ret = 0;
 
-	ret = icc_enable(qcom->icc_path_ddr);
-	if (ret)
-		return ret;
+	if (qcom->icc_path_ddr) {
+		ret = icc_enable(qcom->icc_path_ddr);
+		if (ret)
+			return ret;
+	}
 
-	ret = icc_enable(qcom->icc_path_apps);
-	if (ret)
-		icc_disable(qcom->icc_path_ddr);
+	if (qcom->icc_path_apps) {
+		ret = icc_enable(qcom->icc_path_apps);
+		if (ret && qcom->icc_path_ddr)
+			icc_disable(qcom->icc_path_ddr);
+	}
 
 	return ret;
 }
 
 static int dwc3_qcom_interconnect_disable(struct dwc3_qcom *qcom)
 {
-	int ret;
+	int ret = 0;
 
-	ret = icc_disable(qcom->icc_path_ddr);
-	if (ret)
-		return ret;
+	if (qcom->icc_path_ddr) {
+		ret = icc_disable(qcom->icc_path_ddr);
+		if (ret)
+			return ret;
+	}
 
-	ret = icc_disable(qcom->icc_path_apps);
-	if (ret)
-		icc_enable(qcom->icc_path_ddr);
+	if (qcom->icc_path_apps) {
+		ret = icc_disable(qcom->icc_path_apps);
+		if (ret && qcom->icc_path_ddr)
+			icc_enable(qcom->icc_path_ddr);
+	}
 
 	return ret;
 }
@@ -247,20 +260,22 @@ static int dwc3_qcom_interconnect_init(struct dwc3_qcom *qcom)
 	if (has_acpi_companion(dev))
 		return 0;
 
+	/* 移植修复:4.19 DT 没有 interconnect provider,of_icc_get 会失败并
+	 * 导致 probe 直接失败 — 这里降级为可选(NULL 路径跳过带宽设置) */
 	qcom->icc_path_ddr = of_icc_get(dev, "usb-ddr");
 	if (IS_ERR(qcom->icc_path_ddr)) {
-		dev_err(dev, "failed to get usb-ddr path: %ld\n",
-			PTR_ERR(qcom->icc_path_ddr));
-		return PTR_ERR(qcom->icc_path_ddr);
+		dev_warn(dev, "no usb-ddr interconnect path, disabling icc\n");
+		qcom->icc_path_ddr = NULL;
 	}
 
 	qcom->icc_path_apps = of_icc_get(dev, "apps-usb");
 	if (IS_ERR(qcom->icc_path_apps)) {
-		dev_err(dev, "failed to get apps-usb path: %ld\n",
-				PTR_ERR(qcom->icc_path_apps));
-		ret = PTR_ERR(qcom->icc_path_apps);
-		goto put_path_ddr;
+		dev_warn(dev, "no apps-usb interconnect path, disabling icc\n");
+		qcom->icc_path_apps = NULL;
 	}
+
+	if (!qcom->icc_path_ddr || !qcom->icc_path_apps)
+		return 0;
 
 	if (usb_get_maximum_speed(&qcom->dwc3->dev) >= USB_SPEED_SUPER ||
 			usb_get_maximum_speed(&qcom->dwc3->dev) == USB_SPEED_UNKNOWN)
@@ -286,7 +301,6 @@ static int dwc3_qcom_interconnect_init(struct dwc3_qcom *qcom)
 
 put_path_apps:
 	icc_put(qcom->icc_path_apps);
-put_path_ddr:
 	icc_put(qcom->icc_path_ddr);
 	return ret;
 }
@@ -405,6 +419,7 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom)
 		dwc3_qcom_disable_interrupts(qcom);
 
 	for (i = 0; i < qcom->num_clocks; i++) {
+		/* 注意:set_rate 在这里会导致 clk 锁死(系统静止) — 已移除 */
 		ret = clk_prepare_enable(qcom->clks[i]);
 		if (ret < 0) {
 			while (--i >= 0)
@@ -826,9 +841,20 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		}
 	}
 
-	qcom->qscratch_base = devm_ioremap_resource(dev, parent_res);
-	if (IS_ERR(qcom->qscratch_base)) {
-		ret = PTR_ERR(qcom->qscratch_base);
+	/* 移植修复:devm_ioremap_resource 会 request 整个 ssusb 区域
+	 * (0xa600000-0xa6fffff),导致 dwc3 core(0xa60c100 起)的
+	 * devm_ioremap_resource 冲突 -EBUSY;改用 devm_ioremap(不占
+	 * resource tree) */
+	/* 4.19 DT 的 wrapper reg 是整个 core_base(0xa600000, 0x100000),
+	 * 而 QSCRATCH 寄存器在 0xa6f8800(SDM845_QSCRATCH_BASE_OFFSET)。
+	 * 5.15 的 DT 绑定 reg 就是 qscratch 区(0x400)。按资源大小判断:
+	 * 大块(>=0x1000)= 4.19 core_base → 加偏移对齐 qscratch。 */
+	if (resource_size(parent_res) > 0x1000)
+		parent_res->start += SDM845_QSCRATCH_BASE_OFFSET;
+	qcom->qscratch_base = devm_ioremap(dev, parent_res->start,
+					   resource_size(parent_res));
+	if (!qcom->qscratch_base) {
+		ret = -ENOMEM;
 		goto free_urs;
 	}
 
