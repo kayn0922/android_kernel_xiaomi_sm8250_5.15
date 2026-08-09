@@ -30,7 +30,10 @@
 #define SPSS_PAS_ID		0x0e
 #define SPSS_MEM_ADDR		0x8e000000UL
 #define SPSS_MEM_SIZE		0xf0000UL
-#define SPSS_FW_PATH		"/vendor/firmware_mnt/spss2p"
+/* The modem partition (mounted at /vendor/firmware_mnt) keeps all
+ * firmware under an image/ subdirectory: /vendor/firmware_mnt/image/
+ * contains adsp.*, spss2p.*, ... (verified on the modem partition) */
+#define SPSS_FW_PATH		"/vendor/firmware_mnt/image/spss2p"
 
 static void *spss_read_file(const char *path, size_t *len)
 {
@@ -108,8 +111,11 @@ static void spss_load_work_fn(struct work_struct *work)
 
 		if (!spss_phdr_valid(phdr))
 			continue;
-		if (phdr->p_flags & QCOM_MDT_RELOCATABLE)
-			relocate = true;
+		/* The SPSS mdt's LOAD phdr has paddr=0x0 (offset relative to the
+		 * pil region base), so the image is effectively relocatable:
+		 * force relocation so segments land at pil_base + paddr and the
+		 * region gets registered with TZ via pas_mem_setup. */
+		relocate = true;
 		if (phdr->p_paddr < min_addr)
 			min_addr = phdr->p_paddr;
 		if (phdr->p_paddr + phdr->p_memsz > max_addr)
@@ -119,15 +125,23 @@ static void spss_load_work_fn(struct work_struct *work)
 	pr_info("spss: mdt ok, %d phdrs, size 0x%llx, reloc=%d\n",
 		ehdr->e_phnum, (u64)(max_addr - min_addr), relocate);
 
-	/* authenticate the firmware metadata with TZ */
-	metadata = qcom_mdt_read_metadata(mdt, &metadata_len);
-	if (IS_ERR(metadata)) {
-		pr_err("spss: read_metadata failed %ld\n", PTR_ERR(metadata));
+	/* Authenticate the firmware metadata with TZ. The SPSS mdt packs the
+	 * auth metadata (ELF header + hash segment) at its start:
+	 * phdr0.filesz + phdr1.filesz == mdt size (148 + 6712 == 6860).
+	 * qcom_mdt_read_metadata() (5.15) does not handle this split-image
+	 * layout (it trusts phdr1.p_offset, which points into the segment
+	 * files, and takes a struct firmware *, not a raw buffer), so pass
+	 * the mdt blob itself after verifying the packed layout. */
+	if (ehdr->e_phnum < 2 ||
+	    phdrs[0].p_filesz + phdrs[1].p_filesz != mdt_len) {
+		pr_err("spss: mdt not in packed metadata layout (len %zu)\n",
+		       mdt_len);
 		kfree(mdt);
 		return;
 	}
+	metadata = mdt;
+	metadata_len = mdt_len;
 	ret = qcom_scm_pas_init_image(SPSS_PAS_ID, metadata, metadata_len);
-	kfree(metadata);
 	if (ret) {
 		pr_err("spss: pas_init_image failed %d\n", ret);
 		kfree(mdt);
@@ -162,8 +176,8 @@ static void spss_load_work_fn(struct work_struct *work)
 		if (!spss_phdr_valid(phdr))
 			continue;
 
-		offset = relocate ? phdr->p_paddr - min_addr
-				  : phdr->p_paddr - SPSS_MEM_ADDR;
+		/* relocate is forced on: segments land at pil_base + (paddr - min_addr) */
+		offset = phdr->p_paddr - min_addr;
 
 		if (phdr->p_filesz) {
 			char path[64];
