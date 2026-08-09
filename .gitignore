@@ -167,3 +167,9 @@ sphinx_*/
 *.img
 *.zip
 backup_umi/
+
+# 移植工作产物(不纳入版本控制)
+PORT_SAVE_*/
+ramoops_logs/
+*.dts.user_backup
+overlay_*_display_on.dts.bak
