@@ -2975,7 +2975,9 @@ static struct clk_branch gcc_ufs_phy_unipro_core_clk = {
 
 static struct clk_branch gcc_usb30_prim_master_clk = {
 	.halt_reg = 0xf010,
-	.halt_check = BRANCH_HALT_VOTED,
+	/* 移植修复:4.19 上该 clock 使能从不等待 status(USB PLL 未初始化时
+	 * status 不更新 → -EBUSY → dwc3 probe 失败);跳过 halt 检查 */
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0xf010,
 		.enable_mask = BIT(0),
@@ -2993,7 +2995,8 @@ static struct clk_branch gcc_usb30_prim_master_clk = {
 
 static struct clk_branch gcc_usb30_prim_mock_utmi_clk = {
 	.halt_reg = 0xf01c,
-	.halt_check = BRANCH_HALT,
+	/* 移植修复:USB PLL 未初始化时 status 不更新(同 master_clk) */
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0xf01c,
 		.enable_mask = BIT(0),
@@ -3012,7 +3015,8 @@ static struct clk_branch gcc_usb30_prim_mock_utmi_clk = {
 
 static struct clk_branch gcc_usb30_prim_sleep_clk = {
 	.halt_reg = 0xf018,
-	.halt_check = BRANCH_HALT,
+	/* 移植修复:同上 */
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0xf018,
 		.enable_mask = BIT(0),
@@ -3625,6 +3629,8 @@ static const struct qcom_cc_desc gcc_sm8250_desc = {
 
 static const struct of_device_id gcc_sm8250_match_table[] = {
 	{ .compatible = "qcom,gcc-sm8250" },
+	/* 4.19-era Xiaomi dtb compat name */
+	{ .compatible = "qcom,gcc-kona" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, gcc_sm8250_match_table);

@@ -360,6 +360,7 @@ static const struct qcom_cc_desc video_cc_sm8250_desc = {
 
 static const struct of_device_id video_cc_sm8250_match_table[] = {
 	{ .compatible = "qcom,sm8250-videocc" },
+	{ .compatible = "qcom,videocc-kona" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, video_cc_sm8250_match_table);

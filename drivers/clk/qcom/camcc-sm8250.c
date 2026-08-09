@@ -2415,6 +2415,7 @@ static const struct qcom_cc_desc cam_cc_sm8250_desc = {
 
 static const struct of_device_id cam_cc_sm8250_match_table[] = {
 	{ .compatible = "qcom,sm8250-camcc" },
+	{ .compatible = "qcom,camcc-kona" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, cam_cc_sm8250_match_table);
