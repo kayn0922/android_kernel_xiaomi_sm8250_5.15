@@ -290,7 +290,10 @@ int driver_deferred_probe_check_state(struct device *dev)
 
 	if (!driver_deferred_probe_timeout && initcalls_done) {
 		dev_warn(dev, "deferred probe timeout, ignoring dependency\n");
-		return -ETIMEDOUT;
+		/* 移植修复:超时后应忽略依赖继续 probe(返回 0),
+		 * 主线 5.15 的 -ETIMEDOUT 会让 ufshc 等 deferred
+		 * 设备在重试时被永久拒绝,probe 永远不执行 */
+		return 0;
 	}
 
 	return -EPROBE_DEFER;

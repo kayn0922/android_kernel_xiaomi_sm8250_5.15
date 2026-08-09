@@ -295,8 +295,22 @@ void persistent_ram_save_old(struct persistent_ram_zone *prz)
 	size_t size = buffer_size(prz);
 	size_t start = buffer_start(prz);
 
-	if (!size)
+	/* 5.15 port: guard against a corrupted on-disk header — a panic
+	 * interrupted mid-write leaves garbage size/start in the PRZ; using
+	 * them here caused a wild memcpy_fromio that scribbled over kernel
+	 * memory (KASAN: slab-out-of-bounds in __memcpy_fromio ←
+	 * persistent_ram_save_old, then a corrupted page table crashed the
+	 * first access to the linear map at ~77s). Skip and drop the zone.
+	 * Valid state: 0 < size <= buffer_size, 0 <= start < buffer_size,
+	 * start <= size (ring never wraps with start ahead of size). */
+	if (!size || size > prz->buffer_size ||
+	    start >= prz->buffer_size || start > size) {
+		pr_err("ramoops: bogus PRZ header size=%zu start=%zu, dropping\n",
+			size, start);
+		atomic_set(&prz->buffer->size, 0);
+		atomic_set(&prz->buffer->start, 0);
 		return;
+	}
 
 	if (!prz->old_log) {
 		persistent_ram_ecc_old(prz);

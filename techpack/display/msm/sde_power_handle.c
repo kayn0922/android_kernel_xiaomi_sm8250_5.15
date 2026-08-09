@@ -529,6 +529,9 @@ int sde_power_resource_init(struct platform_device *pdev,
 	mp = &phandle->mp;
 	phandle->dev = &pdev->dev;
 
+	/* init lists early so failure paths (deinit) don't walk garbage */
+	INIT_LIST_HEAD(&phandle->event_list);
+
 	rc = sde_power_parse_dt_clock(pdev, mp);
 	if (rc) {
 		pr_err("device clock parsing failed\n");
@@ -584,7 +587,6 @@ int sde_power_resource_init(struct platform_device *pdev,
 	else
 		pr_debug("cx ipeak client parse failed\n");
 
-	INIT_LIST_HEAD(&phandle->event_list);
 
 	phandle->rsc_client = NULL;
 	phandle->rsc_client_init = false;

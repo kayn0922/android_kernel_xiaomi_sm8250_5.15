@@ -1228,3 +1228,17 @@ CONFIG_CORESIGHT_TGU=y
 
 # EFI off: ABL (Xiaomi bootloader) cannot boot the EFI-stub MZ-header Image
 # CONFIG_EFI is not set
+# pstore 记录不压缩,便于 4.19 recovery 直接读取 (deflate 压缩 4.19 解压失败)
+# CONFIG_PSTORE_COMPRESS is not set
+# UFS 依赖:电源域 + RPMh regulator + PHY + 主机驱动(init 等分区超时重启的根源)
+CONFIG_QCOM_RPMHPD=y
+CONFIG_REGULATOR_QCOM_RPMH=y
+CONFIG_PHY_QCOM_UFS=y
+CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2=y
+# GKI 基线缺失的 lockup 检测器(死锁时自动 panic→warm reboot,便于 ramoops 诊断)
+# GKI 基线缺失的 lockup 检测器(卡死时 panic→warm reboot,保留 ramoops 供诊断)
+CONFIG_DETECT_HUNG_TASK=y
+CONFIG_QSEECOM_SCM=y
+CONFIG_ION_COMPAT=y
+CONFIG_DMABUF_HEAPS_SYSTEM=y
+CONFIG_DMABUF_HEAPS_CMA=y
