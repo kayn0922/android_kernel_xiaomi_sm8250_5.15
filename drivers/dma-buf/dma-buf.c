@@ -422,6 +422,17 @@ static long dma_buf_ioctl(struct file *file,
 
 	dmabuf = file->private_data;
 
+	/*
+	 * 5.15 port: QTI legacy userspace (libion/libQSEEComAPI, Android 13
+	 * vendor) issues the dma-buf sync ioctl with a wrong direction bit
+	 * (_IOR('b', 0, u64) = 0x40086200 instead of mainline
+	 * _IOW('b', 0, u64) = DMA_BUF_IOCTL_SYNC = 0xC0086200). The QTI 4.19
+	 * kernel matched its own variant; accept both so QSEECom shared-buffer
+	 * sync works on the 5.15 port.
+	 */
+	if (cmd == 0x40086200)
+		cmd = DMA_BUF_IOCTL_SYNC;
+
 	switch (cmd) {
 	case DMA_BUF_IOCTL_SYNC:
 		if (copy_from_user(&sync, (void __user *) arg, sizeof(sync)))
