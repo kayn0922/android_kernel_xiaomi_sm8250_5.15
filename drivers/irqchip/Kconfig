@@ -605,3 +605,11 @@ config APPLE_AIC
 	  such as the M1.
 
 endmenu
+
+config QCOM_QSEE_IRQ
+	bool "Qualcomm QSEE IRQ controller"
+	depends on OF_IRQ
+	help
+	  QTI QSEE IRQ controller (qcom,kona-qsee-irq) forwarding SP IPC
+	  interrupts. Required for the SP glink channel that keymaster 4.0
+	  HAL waits on.

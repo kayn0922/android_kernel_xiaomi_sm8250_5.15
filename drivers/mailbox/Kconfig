@@ -274,3 +274,11 @@ config QCOM_IPCC
 	  Say Y here if you want to build this driver.
 
 endif
+
+config QCOM_SPCS_MBOX
+	tristate "Qualcomm Secure Processor (SPCS) mailbox"
+	depends on OF
+	help
+	  Minimal mailbox controller for the SP (secure processor)
+	  notification register (qcom,kona-spcs-global). Required by the
+	  glink/spss channel that keymaster 4.0 HAL waits on.

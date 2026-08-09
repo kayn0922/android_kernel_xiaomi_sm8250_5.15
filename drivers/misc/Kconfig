@@ -520,4 +520,20 @@ source "drivers/misc/cardreader/Kconfig"
 source "drivers/misc/habanalabs/Kconfig"
 source "drivers/misc/uacce/Kconfig"
 source "drivers/misc/pvpanic/Kconfig"
+
+config QSEECOM
+	tristate "QTI Secure Execution Communicator driver"
+	help
+	  Provides a communication interface between userspace and
+	  QTI Secure Execution Environment (QSEE) using Secure Channel
+	  Manager (SCM) interface. It exposes APIs for both userspace and
+	  kernel clients.
+
+config ION_COMPAT
+	tristate "Minimal /dev/ion compatibility device"
+	depends on DMABUF_HEAPS
+	help
+	  Provides a /dev/ion node implementing ION_IOC_ALLOC backed by the
+	  dma-buf heaps system heap, for legacy userspace (libion/QTI libs).
+	  Returns a dma-buf fd, fully compatible with dma_buf_get() consumers.
 endmenu

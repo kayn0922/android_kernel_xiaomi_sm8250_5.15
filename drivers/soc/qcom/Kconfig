@@ -211,4 +211,55 @@ config QCOM_APR
 	  application processor and QDSP6. APR is
 	  used by audio driver to configure QDSP6
 	  ASM, ADM and AFE modules.
+
+config QTEE_SHM_BRIDGE
+	bool "QTI TEE shared memory bridge"
+	help
+	  QTEE shared memory bridge driver provides kernel APIs to share
+	  memory between trustzone & other VMs through shared memory bridge.
+	  It allows kernel clients to create bridge, delete bridge, and do
+	  memory sub-allocation and free from the default kernel bridge
+	  created by bridge driver.
+
+config QSEECOM_SCM
+	bool "Legacy SCM support for QSEECOM (5.15 port)"
+	depends on ARM64
+	help
+	  Legacy CAF Secure Channel Manager (SCM) support providing the
+	  scm_call2()/scm_call() API used by the QSEECOM driver to talk to
+	  TrustZone. Uses arm_smccc_smc() on 5.15.
 endmenu
+
+config QCOM_SMCINVOKE
+	bool "Secure QSEE SMCInvoke support (5.15 port)"
+	depends on ARM64 && QSEECOM_SCM
+	help
+	  SMCInvoke driver supporting capability based secure communication
+	  between QTI Secure Execution Environment (QSEE) and HLOS. Exposes
+	  /dev/smcinvoke ioctls (INVOKE/ACCEPT/SERVER) plus kernel APIs used
+	  by qteeconnector and TAs (keymaster64 etc).
+
+config MSM_SPCOM
+	tristate "Qualcomm Secure Processor Communication (SPCOM) driver"
+	help
+	  Provides a communication interface between HLOS and the secure
+	  processor. keymaster 4.0 HAL waits for the SP link (spcom) before
+	  loading keymaster64 TA; without this driver /dev/spcom is absent
+	  and the HAL polls forever.
+
+config QCOM_GLINK
+	bool "Qualcomm GLINK main probe driver"
+	select RPMSG_QCOM_GLINK
+	select RPMSG_QCOM_GLINK_SPSS
+	help
+	  Qualcomm GLINK main platform driver (qcom,glink node). Probes
+	  SMEM/SPSS sub-channels. Required for the Secure Processor link
+	  that keymaster 4.0 (spcom) waits on.
+
+config QCOM_SPSS_LOADER
+	bool "Qualcomm SPSS firmware loader"
+	depends on QCOM_SCM
+	help
+	  Loads the Secure Processor apps firmware (spss2p, from the modem
+	  partition) and starts it via the PAS SCM interface. Required for
+	  keymaster 4.0 HAL (SP link via spcom/glink).

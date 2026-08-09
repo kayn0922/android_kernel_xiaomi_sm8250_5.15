@@ -964,6 +964,14 @@ EXPORT_SYMBOL(qcom_scm_ocmem_unlock);
  */
 bool qcom_scm_ice_available(void)
 {
+	/* 5.15 port: the stock 4.19 DT has no qcom,scm node, so the
+	 * firmware qcom_scm platform driver never probes and __scm stays
+	 * NULL — dereferencing it here crashed UFS probe (KASAN
+	 * null-ptr-deref in qcom_scm_ice_available at ~15s). Report ICE
+	 * unavailable; FBE falls back to software crypto. */
+	if (!__scm || !__scm->dev)
+		return false;
+
 	return __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_ES,
 					    QCOM_SCM_ES_INVALIDATE_ICE_KEY) &&
 		__qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_ES,

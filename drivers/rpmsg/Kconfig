@@ -82,3 +82,12 @@ config RPMSG_VIRTIO
 	select VIRTIO
 
 endmenu
+
+config RPMSG_QCOM_GLINK_SPSS
+	tristate "Qualcomm GLINK SPSS driver"
+	select RPMSG_QCOM_GLINK
+	depends on QCOM_SMEM
+	help
+	  Say y here to enable support for the GLINK communication channel
+	  with the Secure Processor (SPSS). Required for keymaster 4.0 HAL
+	  (spcom) to establish the SP link.
