@@ -572,11 +572,13 @@ static struct clk_hw *of_clk_rpmh_hw_get(struct of_phandle_args *clkspec,
 
 static int clk_rpmh_probe(struct platform_device *pdev)
 {
+
 	struct clk_hw **hw_clks;
 	struct clk_rpmh *rpmh_clk;
 	const struct clk_rpmh_desc *desc;
 	int ret, i;
 
+		pr_debug("DBG clk-rpmh probe\n");
 	desc = of_device_get_match_data(&pdev->dev);
 	if (!desc)
 		return -ENODEV;

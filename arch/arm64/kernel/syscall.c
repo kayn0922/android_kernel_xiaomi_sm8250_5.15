@@ -44,6 +44,17 @@ static void invoke_syscall(struct pt_regs *regs, unsigned int scno,
 {
 	long ret;
 
+	/* DBG: init syscalls after 8s — 500ms periodic print */
+	if (current->pid == 1 && !in_interrupt() && time_after(jiffies, 8UL * HZ)) {
+		static unsigned long dbg_last_jif;
+		if (time_after(jiffies, dbg_last_jif + HZ / 2)) {
+			pr_info("DBG-SC[init]: nr=%u x0=%llx x1=%llx\n", scno,
+				(unsigned long long)regs->regs[0],
+				(unsigned long long)regs->regs[1]);
+			dbg_last_jif = jiffies;
+		}
+	}
+
 	add_random_kstack_offset();
 
 	if (scno < sc_nr) {

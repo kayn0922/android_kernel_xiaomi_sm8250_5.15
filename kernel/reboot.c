@@ -377,6 +377,14 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 		}
 		buffer[sizeof(buffer) - 1] = '\0';
 
+		/* DBG: 拦截 apexd 失败重启,让 init 继续启动 logd 等服务 */
+		pr_debug("REBOOT-DBG[%s]: cmd=%s\n", current->comm, buffer);
+		if (strstr(buffer, "apexd") || strstr(buffer, "bootstrap")) {
+			pr_info("REBOOT-INTERCEPT: blocked apexd-failed reboot\n");
+			ret = 0;
+			break;
+		}
+
 		kernel_restart(buffer);
 		break;
 

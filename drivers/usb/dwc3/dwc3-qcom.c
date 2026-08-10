@@ -155,7 +155,7 @@ static int dwc3_qcom_host_notifier(struct notifier_block *nb,
 	return NOTIFY_DONE;
 }
 
-static int dwc3_qcom_register_extcon(struct dwc3_qcom *qcom)
+static int __maybe_unused dwc3_qcom_register_extcon(struct dwc3_qcom *qcom)
 {
 	struct device		*dev = qcom->dev;
 	struct extcon_dev	*host_edev;
@@ -256,54 +256,17 @@ static int dwc3_qcom_interconnect_disable(struct dwc3_qcom *qcom)
 static int dwc3_qcom_interconnect_init(struct dwc3_qcom *qcom)
 {
 	struct device *dev = qcom->dev;
-	int ret;
 
 	if (has_acpi_companion(dev))
 		return 0;
 
-	/* 移植修复:4.19 DT 没有 interconnect provider,of_icc_get 会失败并
-	 * 导致 probe 直接失败 — 这里降级为可选(NULL 路径跳过带宽设置) */
-	qcom->icc_path_ddr = of_icc_get(dev, "usb-ddr");
-	if (IS_ERR(qcom->icc_path_ddr)) {
-		dev_warn(dev, "no usb-ddr interconnect path, disabling icc\n");
-		qcom->icc_path_ddr = NULL;
-	}
-
-	qcom->icc_path_apps = of_icc_get(dev, "apps-usb");
-	if (IS_ERR(qcom->icc_path_apps)) {
-		dev_warn(dev, "no apps-usb interconnect path, disabling icc\n");
-		qcom->icc_path_apps = NULL;
-	}
-
-	if (!qcom->icc_path_ddr || !qcom->icc_path_apps)
-		return 0;
-
-	if (usb_get_maximum_speed(&qcom->dwc3->dev) >= USB_SPEED_SUPER ||
-			usb_get_maximum_speed(&qcom->dwc3->dev) == USB_SPEED_UNKNOWN)
-		ret = icc_set_bw(qcom->icc_path_ddr,
-			USB_MEMORY_AVG_SS_BW, USB_MEMORY_PEAK_SS_BW);
-	else
-		ret = icc_set_bw(qcom->icc_path_ddr,
-			USB_MEMORY_AVG_HS_BW, USB_MEMORY_PEAK_HS_BW);
-
-	if (ret) {
-		dev_err(dev, "failed to set bandwidth for usb-ddr path: %d\n", ret);
-		goto put_path_apps;
-	}
-
-	ret = icc_set_bw(qcom->icc_path_apps,
-		APPS_USB_AVG_BW, APPS_USB_PEAK_BW);
-	if (ret) {
-		dev_err(dev, "failed to set bandwidth for apps-usb path: %d\n", ret);
-		goto put_path_apps;
-	}
-
+	/* 5.15 port fix (#244): of_icc_get() walks DT under devtree_lock —
+	 * the same wedge as usb_get_dr_mode (#241) when the deferred-probe
+	 * retry collides with another DT walk. Interconnect is optional on
+	 * this platform (no provider in 4.19 DT either) — skip entirely. */
+	qcom->icc_path_ddr = NULL;
+	qcom->icc_path_apps = NULL;
 	return 0;
-
-put_path_apps:
-	icc_put(qcom->icc_path_apps);
-	icc_put(qcom->icc_path_ddr);
-	return ret;
 }
 
 /**
@@ -859,11 +822,13 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		goto free_urs;
 	}
 
+	dev_info(dev, "DBG-DWC3: setup_irq\n");
 	ret = dwc3_qcom_setup_irq(pdev);
 	if (ret) {
 		dev_err(dev, "failed to setup IRQs, err=%d\n", ret);
 		goto free_urs;
 	}
+	dev_info(dev, "DBG-DWC3: setup_irq done\n");
 
 	/*
 	 * Disable pipe_clk requirement if specified. Used when dwc3
@@ -883,10 +848,12 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		dev_err(dev, "failed to register DWC3 Core, err=%d\n", ret);
 		goto free_urs;
 	}
+	dev_info(dev, "DBG-DWC3: register_core done\n");
 
 	ret = dwc3_qcom_interconnect_init(qcom);
 	if (ret)
 		goto depopulate;
+	dev_info(dev, "DBG-DWC3: interconnect done\n");
 
 	/* 5.15 port fix (#241): usb_get_dr_mode() deadlocks on this platform —
 	 * TZ-era #174 showed it spinning on devtree_lock (RCU stall ~21-37s,
@@ -894,14 +861,13 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	 * mode only (ADB/MTP); dwc3 core already forced dr_mode=gadget. */
 	qcom->mode = USB_DR_MODE_PERIPHERAL;
 
-	/* enable vbus override for device mode */
-	if (qcom->mode != USB_DR_MODE_HOST)
-		dwc3_qcom_vbus_override_enable(qcom, true);
-
-	/* register extcon to override sw_vbus on Vbus change later */
-	ret = dwc3_qcom_register_extcon(qcom);
-	if (ret)
-		goto interconnect_exit;
+	/* 5.15 port fix (#245): the QSCRATCH register access in
+	 * vbus_override_enable() hangs the bus (USB clocks/GDSC not
+	 * enabled on this port) and extcon registration walks DT under
+	 * devtree_lock (same wedge as #241). Both are glue-layer only —
+	 * dwc3 core + UDC (ADB/MTP) work without them. */
+	ret = 0;
+	dev_info(dev, "DBG-DWC3: vbus+extcon skipped\n");
 
 	device_init_wakeup(&pdev->dev, 1);
 	qcom->is_suspended = false;
@@ -911,8 +877,6 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 
 	return 0;
 
-interconnect_exit:
-	dwc3_qcom_interconnect_exit(qcom);
 depopulate:
 	if (np) {
 		of_platform_depopulate(&pdev->dev);

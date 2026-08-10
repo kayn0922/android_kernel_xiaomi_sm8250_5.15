@@ -1188,6 +1188,13 @@ static int qseecom_scm_call2(uint32_t svc_id, uint32_t tz_cmd_id,
 		break;
 	}
 	} /*end of switch svc_id */
+	/* DBG(5.15 port): emerg-level trace of every qseecom SCM call.
+	 * TZ can hang on keymaster TA calls (fn=0x30000006, CPU stuck in
+	 * EL3) — pstore console writes reserved RAM in realtime, so this
+	 * line is the last reliable record before a hang. */
+	pr_emerg("KDBG-QS: svc 0x%x tzcmd 0x%x qseos 0x%x smc 0x%x caller %pS\n",
+		svc_id, tz_cmd_id, qseos_cmd_id, smc_id,
+		__builtin_return_address(0));
 	scm_resp->result = desc.ret[0];
 	scm_resp->resp_type = desc.ret[1];
 	scm_resp->data = desc.ret[2];
@@ -2176,6 +2183,9 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 					status = QSEOS_RESULT_FAILURE;
 					goto err_resp;
 				}
+				/* DBG(#189): TA request arrival trace */
+				pr_info("KDBG-TA-REQ: lstnr %d TA request, waking\n",
+					lstnr);
 				wake_up_interruptible(&ptr_svc->rcv_req_wq);
 				break;
 			}
@@ -2226,9 +2236,8 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 					msecs_to_jiffies(QSEECOM_LSNR_RSP_TIMEOUT_MS);
 			int wret;
 
-			/* bounded wait — 5.15 port: TZ may never write
-			 * resp->result (keymaster TA stuck), so bound the wait
-			 * instead of spinning forever */
+			/* DBG(5.15 port): bounded wait + status logging — TZ never
+			 * writes resp->result while keymaster TA is stuck */
 			while (1) {
 				bool rsp_arrived;
 
@@ -2252,8 +2261,14 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 				if (wret < 0)
 					continue;	/* interrupted: retry, like original */
 
+				/* 1s tick without listener response */
+				pr_info("KDBG-TA: lstnr %d no SEND_RESP after %ums "
+					"(app %d, gflag %d, sflag %d, abort %d)\n",
+					lstnr, jiffies_to_msecs(jiffies - wait_start),
+					data->client.app_id, qseecom.send_resp_flag,
+					ptr_svc->send_resp_flag, ptr_svc->abort);
 				if (time_after(jiffies, wait_deadline)) {
-					pr_err("qseecom: lstnr %d SEND_RESP TIMEOUT "
+					pr_err("KDBG-TA: lstnr %d SEND_RESP TIMEOUT "
 						"(%d ms), giving up (app %d)\n",
 						lstnr, QSEECOM_LSNR_RSP_TIMEOUT_MS,
 						data->client.app_id);
@@ -2268,7 +2283,7 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 		/* restore signal mask */
 		sigprocmask(SIG_SETMASK, &old_sigset, NULL);
 		if (rc == -ETIMEDOUT) {
-			pr_err("qseecom: lstnr timeout, cleaning listener state\n");
+			pr_err("KDBG-TA: lstnr timeout, cleaning listener state\n");
 			qseecom.send_resp_flag = 0;
 			ptr_svc->send_resp_flag = 0;
 			ptr_svc->listener_in_use = false;
@@ -2546,6 +2561,9 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 					status = QSEOS_RESULT_FAILURE;
 					goto err_resp;
 				}
+				/* DBG(#189): TA request arrival trace */
+				pr_info("KDBG-TA-REQ: lstnr %d TA request, waking\n",
+					lstnr);
 				wake_up_interruptible(&ptr_svc->rcv_req_wq);
 				break;
 			}
@@ -2599,7 +2617,7 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 					msecs_to_jiffies(QSEECOM_LSNR_RSP_TIMEOUT_MS);
 			int wret;
 
-			/* bounded wait — 5.15 port (reentrancy path) */
+			/* DBG(5.15 port): bounded wait + status logging */
 			while (1) {
 				if (__qseecom_reentrancy_listener_has_sent_rsp(
 							data, ptr_svc))
@@ -2613,8 +2631,14 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 				if (wret < 0)
 					continue;	/* interrupted: retry, like original */
 
+				/* 1s tick without listener response */
+				pr_info("KDBG-TA: [r] lstnr %d no SEND_RESP after %ums "
+					"(app %d, gflag %d, sflag %d, abort %d)\n",
+					lstnr, jiffies_to_msecs(jiffies - wait_start),
+					data->client.app_id, qseecom.send_resp_flag,
+					ptr_svc->send_resp_flag, ptr_svc->abort);
 				if (time_after(jiffies, wait_deadline)) {
-					pr_err("qseecom: [r] lstnr %d SEND_RESP TIMEOUT "
+					pr_err("KDBG-TA: [r] lstnr %d SEND_RESP TIMEOUT "
 						"(%d ms), giving up (app %d)\n",
 						lstnr, QSEECOM_LSNR_RSP_TIMEOUT_MS,
 						data->client.app_id);
@@ -2634,7 +2658,7 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 		/* restore signal mask */
 		sigprocmask(SIG_SETMASK, &old_sigset, NULL);
 		if (rc == -ETIMEDOUT) {
-			pr_err("qseecom: [r] lstnr timeout, cleaning listener state\n");
+			pr_err("KDBG-TA: [r] lstnr timeout, cleaning listener state\n");
 			ptr_svc->listener_in_use = false;
 			__qseecom_clean_listener_sglistinfo(ptr_svc);
 			wake_up_interruptible(&ptr_svc->listener_block_app_wq);
@@ -4581,6 +4605,9 @@ static int qseecom_receive_req(struct qseecom_dev_handle *data)
 	mutex_unlock(&listener_access_lock);
 
 	while (1) {
+		/* DBG(#189): bounded wait + trace — confirms whether the TA
+		 * ever sends a request (KDBG-TA-REQ at the wakeup site) or
+		 * qseecomd just sits here forever. */
 		int wret = wait_event_interruptible_timeout(
 				this_lstnr->rcv_req_wq,
 				__qseecom_listener_has_rcvd_req(data,
@@ -4594,8 +4621,8 @@ static int qseecom_receive_req(struct qseecom_dev_handle *data)
 		}
 		if (wret == 0 &&
 		    !__qseecom_listener_has_rcvd_req(data, this_lstnr)) {
-			pr_debug("Listener Service %d: no request, keep waiting\n",
-				(uint32_t)data->listener.id);
+			pr_info("KDBG-TA-WAIT: lstnr %d no TA req, still waiting (abort=%d)\n",
+				(uint32_t)data->listener.id, data->abort);
 			continue;
 		}
 
@@ -7700,6 +7727,9 @@ static long qseecom_ioctl(struct file *file,
 	struct qseecom_dev_handle *data = file->private_data;
 	void __user *argp = (void __user *) arg;
 	bool perf_enabled = false;
+
+	/* DBG: 定位 qseecomd 卡死点(5.15 port) */
+	pr_info("KDBG-ioctl pid=%d cmd=0x%x\n", task_tgid_nr(current), cmd);
 
 	if (!data) {
 		pr_err("Invalid/uninitialized device handle\n");

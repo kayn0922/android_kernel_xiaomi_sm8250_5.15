@@ -1814,6 +1814,10 @@ static int bprm_execve(struct linux_binprm *bprm,
 	struct file *file;
 	int retval;
 
+	/* DBG: 打印所有 execve(定位 apexd) */
+	if (bprm->filename)
+		pr_debug("EXEC-DBG[%s]: %s\n", current->comm, bprm->filename);
+
 	retval = prepare_bprm_creds(bprm);
 	if (retval)
 		return retval;
@@ -1823,8 +1827,14 @@ static int bprm_execve(struct linux_binprm *bprm,
 
 	file = do_open_execat(fd, filename, flags);
 	retval = PTR_ERR(file);
-	if (IS_ERR(file))
+	if (IS_ERR(file)) {
+		/* DBG: exec open 失败诊断(apexd 打不开!) */
+		pr_debug("EXEC-OPEN-FAIL[%s]: %s err=%d\n",
+			current->comm,
+			filename ? (filename->name ? filename->name : "?") : "?",
+			retval);
 		goto out_unmark;
+	}
 
 	sched_exec();
 
@@ -1843,12 +1853,22 @@ static int bprm_execve(struct linux_binprm *bprm,
 
 	/* Set the unchanging part of bprm->cred */
 	retval = security_bprm_creds_for_exec(bprm);
-	if (retval)
+	if (retval) {
+		pr_debug("EXEC-FAIL-DBG[%s]: %s at creds err=%d\n",
+			current->comm,
+			filename ? (filename->name ? filename->name : "?") : "?",
+			retval);
 		goto out;
+	}
 
 	retval = exec_binprm(bprm);
-	if (retval < 0)
+	if (retval < 0) {
+		pr_debug("EXEC-FAIL-DBG[%s]: %s at binprm err=%d\n",
+			current->comm,
+			filename ? (filename->name ? filename->name : "?") : "?",
+			retval);
 		goto out;
+	}
 
 	/* execve succeeded */
 	current->fs->in_exec = 0;
@@ -1883,6 +1903,7 @@ static int do_execveat_common(int fd, struct filename *filename,
 	struct linux_binprm *bprm;
 	int retval;
 
+
 	if (IS_ERR(filename))
 		return PTR_ERR(filename);
 
@@ -1905,6 +1926,11 @@ static int do_execveat_common(int fd, struct filename *filename,
 	bprm = alloc_bprm(fd, filename);
 	if (IS_ERR(bprm)) {
 		retval = PTR_ERR(bprm);
+		/* DBG: alloc_bprm 失败 */
+		pr_debug("EXEC-ALLOC-FAIL[%s]: %s err=%d\n",
+			current->comm,
+			filename ? (filename->name ? filename->name : "?") : "?",
+			retval);
 		goto out_ret;
 	}
 
@@ -1912,8 +1938,14 @@ static int do_execveat_common(int fd, struct filename *filename,
 	if (retval == 0)
 		pr_warn_once("process '%s' launched '%s' with NULL argv: empty string added\n",
 			     current->comm, bprm->filename);
-	if (retval < 0)
+	if (retval < 0) {
+		/* DBG: count argv 失败 */
+		pr_debug("EXEC-COUNT-FAIL[%s]: %s argc err=%d\n",
+			current->comm,
+			filename ? (filename->name ? filename->name : "?") : "?",
+			retval);
 		goto out_free;
+	}
 	bprm->argc = retval;
 
 	retval = count(envp, MAX_ARG_STRINGS);

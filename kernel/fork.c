@@ -2003,8 +2003,13 @@ static __latent_entropy struct task_struct *copy_process(
 	struct task_struct *p;
 	struct multiprocess_signals delayed;
 	struct file *pidfile = NULL;
+
 	u64 clone_flags = args->flags;
 	struct nsproxy *nsp = current->nsproxy;
+	/* DBG: fork 诊断(找 init 的 fork — apexd 启动!) */
+	if (current->pid == 1)
+		pr_debug("FORK-DBG[%s]: pid=%d flags=%llx\n",
+			current->comm, current->pid, args->flags);
 
 	/*
 	 * Don't allow sharing the root directory with processes in a different
@@ -2624,6 +2629,7 @@ pid_t kernel_clone(struct kernel_clone_args *args)
 	struct task_struct *p;
 	int trace = 0;
 	pid_t nr;
+
 
 	/*
 	 * For legacy clone() calls, CLONE_PIDFD uses the parent_tid argument

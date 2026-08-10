@@ -44,6 +44,9 @@ DEFINE_MUTEX(scm_lmh_lock);
 #define SMC_ATOMIC_SYSCALL 31
 #define N_REGISTER_ARGS (MAX_SCM_ARGS - N_EXT_SCM_ARGS + 1)
 #define SMC64_MASK 0x40000000
+
+/* QTI inline-asm register-name check (file-local; the QTI kernel keeps it
+ * in asm/compiler.h, but keeping the shared header untouched is cleaner) */
 #define SMC_ATOMIC_MASK 0x80000000
 #define IS_CALL_AVAIL_CMD 1
 
@@ -56,6 +59,64 @@ DEFINE_MUTEX(scm_lmh_lock);
 #define R4_STR "x4"
 #define R5_STR "x5"
 #define R6_STR "x6"
+#define __asmeq(x, y)  ".ifnc " x "," y " ; .err ; .endif\n\t"
+
+/*
+ * 5.15 port fix (#238): raw-asm SMC path for LISTENER-REGISTRATION calls.
+ * arm_smccc_smc() wedges TZ randomly on the qseecom listener-reg SCMs
+ * (fn=0x32000206; CPU stuck in EL3, IPIs unserviced, soft-lockup cascade).
+ * The QTI/4.19 raw-asm sequence never wedges there — but it makes the
+ * app-lookup SCM (fn=0x32000103) return a malformed response. So the
+ * dispatch in __scm_call2 uses the raw asm for the listener-reg fn and
+ * arm_smccc_smc() for everything else.
+ */
+static int __scm_call_armv8_64_raw(u64 x0, u64 x1, u64 x2, u64 x3, u64 x4,
+				   u64 x5, u64 *ret1, u64 *ret2, u64 *ret3)
+{
+	register u64 r0 asm("x0") = x0;
+	register u64 r1 asm("x1") = x1;
+	register u64 r2 asm("x2") = x2;
+	register u64 r3 asm("x3") = x3;
+	register u64 r4 asm("x4") = x4;
+	register u64 r5 asm("x5") = x5;
+	register u64 r6 asm("x6") = 0;
+
+	do {
+		asm volatile(
+			__asmeq("%0", R0_STR)
+			__asmeq("%1", R1_STR)
+			__asmeq("%2", R2_STR)
+			__asmeq("%3", R3_STR)
+			__asmeq("%4", R4_STR)
+			__asmeq("%5", R5_STR)
+			__asmeq("%6", R6_STR)
+			__asmeq("%7", R0_STR)
+			__asmeq("%8", R1_STR)
+			__asmeq("%9", R2_STR)
+			__asmeq("%10", R3_STR)
+			__asmeq("%11", R4_STR)
+			__asmeq("%12", R5_STR)
+			__asmeq("%13", R6_STR)
+			"smc	#0\n"
+			: "=r" (r0), "=r" (r1), "=r" (r2), "=r" (r3),
+			  "=r" (r4), "=r" (r5), "=r" (r6)
+			: "r" (r0), "r" (r1), "r" (r2), "r" (r3), "r" (r4),
+			  "r" (r5), "r" (r6)
+			: "x7", "x8", "x9", "x10", "x11", "x12", "x13",
+			  "x14", "x15", "x16", "x17");
+	} while (r0 == SCM_INTERRUPTED);
+
+	if (ret1)
+		*ret1 = r1;
+	if (ret2)
+		*ret2 = r2;
+	if (ret3)
+		*ret3 = r3;
+
+	return r0;
+}
+
+#define IS_LISTENER_REG_FN(fn) ((fn) == 0x32000206)
 
 /* Outer caches unsupported on ARM64 platforms */
 #define outer_inv_range(x, y)
@@ -256,6 +317,12 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 	int ret, retry_count = 0;
 	u64 x0;
 
+	/* DBG: SCM call tracing (5.15 port TZ debug) */
+	pr_info("KDBG-SCM fn=0x%x arginfo=0x%x args=%llx,%llx,%llx,%llx,%llx caller=%pS\n",
+		fn_id, desc->arginfo, desc->args[0], desc->args[1],
+		desc->args[2], desc->args[3], desc->args[4],
+		__builtin_return_address(0));
+
 	if (unlikely(!is_scm_armv8()))
 		return -ENODEV;
 
@@ -263,7 +330,20 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 	if (ret)
 		return ret;
 
-	x0 = fn_id | scm_version_mask;
+	/* 5.15 port fix (#239): the 4.19 path encodes x0 as
+	 * ARM_SMCCC_CALL_VAL(STD_CALL, SMC_64, SIP_OWNER, fn) — the SMC64
+	 * convention bit (31) is SET. Our legacy calls only set bit 30
+	 * (SMC64_MASK), so the TZ handles them as SMC32 — a different
+	 * arg/response path that races on listener registration. The
+	 * mainline qcom_scm probe reports "smc arm 64" — the TZ supports
+	 * the SMC64 convention; use it. */
+	/* 5.15 port fix (#246): PIL (pas) calls — SPSS pas_init_image/
+	 * mem_setup/auth_and_reset all return -EINVAL with the SMC64 bit
+	 * set; this TZ expects the SMC32 convention for the PIL service. */
+	if (SCM_SVC_ID(fn_id) == 0x02)
+		x0 = fn_id | scm_version_mask;
+	else
+		x0 = fn_id | scm_version_mask | 0x80000000;
 
 	do {
 		mutex_lock(&scm_lock);
@@ -274,7 +354,17 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 		desc->ret[0] = desc->ret[1] = desc->ret[2] = 0;
 
 		if (scm_version == SCM_ARMV8_64) {
-			ret = __scm_call_armv8_64(x0, desc->arginfo,
+			/* 5.15 port fix (#238): listener-reg SCMs take the raw
+			 * asm path (never wedges TZ); everything else uses
+			 * arm_smccc_smc() (correct responses). */
+			if (IS_LISTENER_REG_FN(fn_id))
+				ret = __scm_call_armv8_64_raw(x0, desc->arginfo,
+						  desc->args[0], desc->args[1],
+						  desc->args[2], desc->x5,
+						  &desc->ret[0], &desc->ret[1],
+						  &desc->ret[2]);
+			else
+				ret = __scm_call_armv8_64(x0, desc->arginfo,
 						  desc->args[0], desc->args[1],
 						  desc->args[2], desc->x5,
 						  &desc->ret[0], &desc->ret[1],
@@ -303,6 +393,10 @@ out:
 	if (ret < 0)
 		pr_err("scm_call failed: func id %#llx, ret: %d, syscall returns: %#llx, %#llx, %#llx\n",
 			x0, ret, desc->ret[0], desc->ret[1], desc->ret[2]);
+	/* DBG: return trace for keymaster TA SEND (0x30000006) */
+	if (fn_id == 0x30000006)
+		pr_info("KDBG-SCM-RET fn=0x%x ret=%d resp=%llx %llx %llx\n",
+			fn_id, ret, desc->ret[0], desc->ret[1], desc->ret[2]);
 
 	if (arglen > N_REGISTER_ARGS)
 		qtee_shmbridge_free_shm(&desc->shm);

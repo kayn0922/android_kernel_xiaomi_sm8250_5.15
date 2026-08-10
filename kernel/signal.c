@@ -1079,6 +1079,50 @@ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struc
 	int override_rlimit;
 	int ret = 0, result;
 
+	/* DBG: 致命信号发送诊断(仅寄存器/VMA,不做用户内存访问) */
+	if (sig == SIGABRT) {
+		pr_debug("SIG-DBG: sig=%d to %s/%d from %s/%d\n",
+			sig, t->comm, t->pid, current->comm, current->pid);
+		if (t->mm) {
+			struct pt_regs *regs = task_pt_regs(t);
+			if (regs) {
+				pr_debug("SIG-FRAME[%s]: x29=%lx x30=%lx\n",
+					t->comm, (unsigned long)regs->regs[29],
+					(unsigned long)regs->regs[30]);
+				/* DBG: init 的完整 mmap 布局 */
+				if (t->mm->mmap) {
+					struct vm_area_struct *v;
+					int vi = 0;
+					for (v = t->mm->mmap; v && vi < 12; v = v->vm_next, vi++)
+						pr_debug("SIG-MAP[%s]: vma%d=%lx-%lx flags=%lx\n",
+							t->comm, vi, v->vm_start,
+							v->vm_end, v->vm_flags);
+				}
+				/* DBG: 安全栈回溯(fp 链,inatomic 不睡眠;页缺失即停) */
+				{
+					unsigned long fp = regs->regs[29], nfp, nlr;
+					unsigned long ra[14] = {};
+					int i;
+					pagefault_disable();
+					for (i = 0; i < 14; i++) {
+						if (fp < 0x1000 || fp >= TASK_SIZE)
+							break;
+						if (__copy_from_user_inatomic(&nfp, (void *)fp, 8))
+							break;
+						if (__copy_from_user_inatomic(&nlr, (void *)(fp + 8), 8))
+							break;
+						ra[i] = nlr;
+						fp = nfp;
+					}
+					pagefault_enable();
+					pr_debug("SIG-FRAME2[%s]: %lx %lx %lx %lx %lx %lx %lx %lx\n",
+						t->comm, ra[0], ra[1], ra[2], ra[3],
+						ra[4], ra[5], ra[6], ra[7]);
+				}
+			}
+		}
+	}
+
 	assert_spin_locked(&t->sighand->siglock);
 
 	result = TRACE_SIGNAL_IGNORED;

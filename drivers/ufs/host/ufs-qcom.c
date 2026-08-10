@@ -1558,8 +1558,12 @@ static const struct ufs_hba_variant_ops ufs_hba_qcom_vops = {
  */
 static int ufs_qcom_probe(struct platform_device *pdev)
 {
+
 	int err;
 	struct device *dev = &pdev->dev;
+
+/* 	dev_info(&pdev->dev, "DBG ufs-qcom probe\n");
+ */
 
 	/* Perform generic probe */
 	err = ufshcd_pltfrm_init(pdev, &ufs_hba_qcom_vops);

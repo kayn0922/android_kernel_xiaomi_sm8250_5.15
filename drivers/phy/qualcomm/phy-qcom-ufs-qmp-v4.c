@@ -195,6 +195,8 @@ static int ufs_qcom_phy_qmp_v4_probe(struct platform_device *pdev)
 	struct ufs_qcom_phy_qmp_v4 *phy;
 	int err = 0;
 
+	dev_info(&pdev->dev, "DBG ufs-phy-qmp-v4 probe\n");
+
 	phy = devm_kzalloc(dev, sizeof(*phy), GFP_KERNEL);
 	if (!phy) {
 		err = -ENOMEM;

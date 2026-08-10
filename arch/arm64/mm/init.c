@@ -252,6 +252,12 @@ void __init arm64_memblock_init(void)
 	/* Remove memory above our supported physical address size */
 	memblock_remove(1ULL << PHYS_MASK_SHIFT, ULLONG_MAX);
 
+	/* 移植调试:模拟 4.19 内存布局 — 排除 ABL 的 CMA/metadata 区域
+	 * (4.19 的 CMA 池在 0xecc00000-0xffc00000,5.15 把这段算入普通内存,
+	 * 可能覆盖 ABL 传递的 lp metadata → liblp "Group name too long") */
+	pr_debug("MEMLAYOUT-DBG: excluding 0xecc00000-0xffc00000 (4.19 CMA region)\n");
+	memblock_remove(0xecc00000ULL, 0x13000000ULL);
+
 	/*
 	 * Select a suitable value for the base of physical memory.
 	 */

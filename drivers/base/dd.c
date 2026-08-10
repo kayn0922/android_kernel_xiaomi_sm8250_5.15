@@ -57,6 +57,32 @@ static LIST_HEAD(deferred_probe_active_list);
 static atomic_t deferred_trigger_count = ATOMIC_INIT(0);
 static bool initcalls_done;
 
+/* DBG: watchdog for wedged deferred probe (boot hang) — independent kthread */
+#include <linux/sched/debug.h>
+static struct task_struct *dbg_probe_tsk;
+static unsigned long dbg_probe_jif;
+static struct device *dbg_probe_dev;
+static int dbg_probe_monitor(void *unused)
+{
+	int n = 0;
+
+	while (!kthread_should_stop()) {
+		ssleep(5);
+		if (dbg_probe_tsk &&
+		    time_after(jiffies, dbg_probe_jif + 10 * HZ)) {
+			pr_err("DBG-PROBE-STUCK: %s stuck in %s probe "
+			       "(state=%u)\n",
+			       dev_name(dbg_probe_dev), dbg_probe_tsk->comm,
+			       (unsigned int)READ_ONCE(dbg_probe_tsk->__state));
+			if (++n % 6 == 0)
+				show_stack(dbg_probe_tsk, NULL, NULL);
+			/* keep reporting (do not clear) until probe advances */
+			dbg_probe_jif = jiffies;
+		}
+	}
+	return 0;
+}
+
 /* Save the async probe drivers' name from kernel cmdline */
 #define ASYNC_DRV_NAMES_MAX_LEN	256
 static char async_probe_drv_names[ASYNC_DRV_NAMES_MAX_LEN];
@@ -103,6 +129,11 @@ static void deferred_probe_work_func(struct work_struct *work)
 		get_device(dev);
 
 		__device_set_deferred_probe_reason(dev, NULL);
+
+		/* DBG: watchdog — monitor kthread reports if this probe hangs */
+		dbg_probe_tsk = current;
+		dbg_probe_jif = jiffies;
+		dbg_probe_dev = dev;
 
 		/*
 		 * Drop the mutex while probing each device; the probe path may
@@ -328,6 +359,9 @@ static int deferred_probe_initcall(void)
 {
 	debugfs_create_file("devices_deferred", 0444, NULL, NULL,
 			    &deferred_devs_fops);
+
+	/* DBG: start the probe-wedge monitor kthread */
+	kthread_run(dbg_probe_monitor, NULL, "dbg_probe_mon");
 
 	driver_deferred_probe_enable = true;
 	driver_deferred_probe_trigger();

@@ -139,14 +139,71 @@ static void spss_load_work_fn(struct work_struct *work)
 		kfree(mdt);
 		return;
 	}
-	metadata = mdt;
-	metadata_len = mdt_len;
+	/* Rebuild the metadata with the hash segment placed at phdr1.p_offset
+	 * (0x1000): the mdt packs the hash at offset 148 (end of file), but
+	 * TZ reads it at phdr1.p_offset within the metadata buffer — passing
+	 * the raw mdt makes TZ read garbage there (EINVAL). */
+	metadata = kzalloc(phdrs[1].p_offset + phdrs[1].p_filesz, GFP_KERNEL);
+	if (!metadata) {
+		kfree(mdt);
+		return;
+	}
+	/* ELF header + phdr table at the start; hash from the mdt tail */
+	memcpy(metadata, mdt, 52 + ehdr->e_phnum * sizeof(*phdrs));
+	memcpy(metadata + phdrs[1].p_offset,
+	       mdt + (mdt_len - phdrs[1].p_filesz), phdrs[1].p_filesz);
+	metadata_len = phdrs[1].p_offset + phdrs[1].p_filesz;
+	pr_info("spss: metadata rebuilt: %zu bytes (hash@0x%x)\n",
+		metadata_len, phdrs[1].p_offset);
+
+	/* DBG: UEFI staging — region + CMAC buffer (before any early return) */
+	{
+		void __iomem *rm = ioremap(SPSS_MEM_ADDR, SPSS_MEM_SIZE);
+		if (rm) {
+			pr_info("spss: region: [0x3000]=%08x [0x3010]=%08x "
+				"[0x8000]=%08x [0x10000]=%08x [0x70000]=%08x\n",
+				readl_relaxed(rm + 0x3000),
+				readl_relaxed(rm + 0x3010),
+				readl_relaxed(rm + 0x8000),
+				readl_relaxed(rm + 0x10000),
+				readl_relaxed(rm + 0x70000));
+			iounmap(rm);
+		}
+	}
+	{
+		void __iomem *iar = ioremap(0x8e0f0000, 0x100);
+		if (iar) {
+			pr_info("spss: IAR buf: +0x00=%08x +0x10=%08x "
+				"+0x20=%08x +0x40=%08x +0x60=%08x\n",
+				readl_relaxed(iar + 0x00),
+				readl_relaxed(iar + 0x10),
+				readl_relaxed(iar + 0x20),
+				readl_relaxed(iar + 0x40),
+				readl_relaxed(iar + 0x60));
+			iounmap(iar);
+		}
+	}
+
 	ret = qcom_scm_pas_init_image(SPSS_PAS_ID, metadata, metadata_len);
+	pr_info("spss: pas_init_image(spss 0x0e) ret=%d\n", ret);
 	if (ret) {
+		/* DBG: try the SPSS metadata against every PAS ID */
+		{
+			int id;
+			for (id = 0; id < 0x40; id++) {
+				int r3 = qcom_scm_pas_init_image(id, metadata,
+								   metadata_len);
+				if (r3 != -22)
+					pr_info("spss: metadata via PAS %#x "
+						"ret=%d\n", id, r3);
+			}
+		}
+		kfree(metadata);
 		pr_err("spss: pas_init_image failed %d\n", ret);
 		kfree(mdt);
 		return;
 	}
+	kfree(metadata);
 	pr_info("spss: pas_init_image ok\n");
 
 	if (relocate) {
@@ -165,6 +222,28 @@ static void spss_load_work_fn(struct work_struct *work)
 		pr_err("spss: ioremap failed\n");
 		kfree(mdt);
 		return;
+	}
+
+	/* DBG: is the ABL-staged firmware complete? dump the LOAD segment
+	 * area (phdr2.offset ~0x3000) and the region head */
+	pr_info("spss: pil region dump: [0x0]=%08x [0x1000]=%08x "
+		"[0x3000]=%08x [0x3100]=%08x [0x10000]=%08x [0xf0000-4]=%08x\n",
+		readl_relaxed(mem + 0x0000), readl_relaxed(mem + 0x1000),
+		readl_relaxed(mem + 0x3000), readl_relaxed(mem + 0x3100),
+		readl_relaxed(mem + 0x10000), readl_relaxed(mem + 0xefffc));
+	/* DBG: CMAC buffer (pil_addr+pil_size=0x8e0f0000; PBL reads CMAC) */
+	{
+		void __iomem *iar = ioremap(0x8e0f0000, 0x100);
+		if (iar) {
+			pr_info("spss: IAR buf: +0x00=%08x +0x10=%08x "
+				"+0x20=%08x +0x40=%08x +0x60=%08x\n",
+				readl_relaxed(iar + 0x00),
+				readl_relaxed(iar + 0x10),
+				readl_relaxed(iar + 0x20),
+				readl_relaxed(iar + 0x40),
+				readl_relaxed(iar + 0x60));
+			iounmap(iar);
+		}
 	}
 
 	for (i = 0; i < ehdr->e_phnum; i++) {

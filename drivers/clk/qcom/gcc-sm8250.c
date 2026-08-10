@@ -3637,9 +3637,11 @@ MODULE_DEVICE_TABLE(of, gcc_sm8250_match_table);
 
 static int gcc_sm8250_probe(struct platform_device *pdev)
 {
+
 	struct regmap *regmap;
 	int ret;
 
+		pr_debug("DBG gcc-sm8250 probe\n");
 	regmap = qcom_cc_map(pdev, &gcc_sm8250_desc);
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);

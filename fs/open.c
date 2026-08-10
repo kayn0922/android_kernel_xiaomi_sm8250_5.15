@@ -468,6 +468,15 @@ out:
 
 SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
 {
+	/* DBG: init 子进程的 access 路径(182 的检查!) */
+	if (current->pid > 1 && !strcmp(current->comm, "init")) {
+		char pbuf[128];
+		if (strncpy_from_user(pbuf, filename, sizeof(pbuf) - 1) > 0) {
+			pbuf[127] = 0;
+			pr_debug("ACCESS-DBG[%s]pid%d: %s\n",
+				current->comm, current->pid, pbuf);
+		}
+	}
 	return do_faccessat(dfd, filename, mode, 0);
 }
 
@@ -1228,6 +1237,11 @@ static long do_sys_openat2(int dfd, const char __user *filename,
 	tmp = getname(filename);
 	if (IS_ERR(tmp))
 		return PTR_ERR(tmp);
+
+	/* DBG: init 子进程的所有打开(定位 179 的活动!) */
+	if (current->pid > 1 && !strcmp(current->comm, "init") && tmp->name)
+		pr_debug("OPEN-DBG[%s]pid%d: %s\n",
+			current->comm, current->pid, tmp->name);
 
 	fd = get_unused_fd_flags(how->flags);
 	if (fd >= 0) {

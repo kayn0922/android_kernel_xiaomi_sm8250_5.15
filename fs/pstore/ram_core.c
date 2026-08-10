@@ -322,6 +322,9 @@ void persistent_ram_save_old(struct persistent_ram_zone *prz)
 	}
 
 	prz->old_log_size = size;
+	/* 5.15 port: trace the save path with actual header values */
+	pr_info("ramoops: save_old size=%zu start=%zu bsize=%zu old=%px\n",
+		size, start, prz->buffer_size, prz->old_log);
 	memcpy_fromio(prz->old_log, &buffer->data[start], size - start);
 	memcpy_fromio(prz->old_log + size - start, &buffer->data[0], start);
 }

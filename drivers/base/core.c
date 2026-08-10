@@ -994,6 +994,13 @@ int device_links_check_suppliers(struct device *dev)
 	mutex_lock(&fwnode_link_lock);
 	if (dev->fwnode && !list_empty(&dev->fwnode->suppliers) &&
 	    !fw_devlink_is_permissive()) {
+		/* DBG: dump all pending fwnode suppliers */
+		{
+			struct fwnode_link *fl;
+			list_for_each_entry(fl, &dev->fwnode->suppliers, c_hook)
+				pr_debug("DBG-FWNODE %s: pending supplier %pfwP\n",
+					dev_name(dev), fl->supplier);
+		}
 		sup_fw = list_first_entry(&dev->fwnode->suppliers,
 					  struct fwnode_link,
 					  c_hook)->supplier;
@@ -1012,6 +1019,10 @@ int device_links_check_suppliers(struct device *dev)
 
 		if (link->status != DL_STATE_AVAILABLE &&
 		    !(link->flags & DL_FLAG_SYNC_STATE_ONLY)) {
+			/* DBG: 打印不可用的 supplier,定位永久 defer 的设备 */
+			pr_debug("DBG-DEVLINK %s: supplier %s status=%d flags=%#x\n",
+				dev_name(dev), dev_name(link->supplier),
+				link->status, link->flags);
 			device_links_missing_supplier(dev);
 			dev_err_probe(dev, -EPROBE_DEFER,
 				      "supplier %s not ready\n",

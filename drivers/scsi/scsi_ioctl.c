@@ -224,6 +224,9 @@ static int scsi_get_idlun(struct scsi_device *sdev, void __user *argp)
 			((sdev->host->host_no & 0xff) << 24),
 		.host_unique_id = sdev->host->unique_id
 	};
+
+	pr_info("KDBG-idlun: %s lun=%llx dev_id=%x\n", current->comm,
+		(unsigned long long)sdev->lun, v.dev_id);
 	if (copy_to_user(argp, &v, sizeof(struct scsi_idlun)))
 		return -EFAULT;
 	return 0;

@@ -1157,6 +1157,13 @@ static int unix_bind(struct socket *sock, struct sockaddr *uaddr, int addr_len)
 	unsigned int hash;
 	struct unix_address *addr;
 
+	/* DBG: unix socket bind 诊断(找 ueventd/logdw!) */
+	if (addr_len > 8 && sunaddr->sun_path[0] == '/' &&
+	    (strstr(sunaddr->sun_path, "socket") ||
+	     strstr(sunaddr->sun_path, "logd") ||
+	     strstr(sunaddr->sun_path, "logdw")))
+		pr_debug("UNIX-BIND[%s]: %s\n", current->comm, sunaddr->sun_path);
+
 	if (addr_len < offsetofend(struct sockaddr_un, sun_family) ||
 	    sunaddr->sun_family != AF_UNIX)
 		return -EINVAL;
@@ -1771,6 +1778,8 @@ static int unix_dgram_sendmsg(struct socket *sock, struct msghdr *msg,
 	int sk_locked;
 
 	wait_for_unix_gc();
+	/* DBG: 全量捕获 logd 数据到 ramoops — apexd 失败诊断
+	 * 实验 #111:禁用(高频打印,疑似 printk 死锁源) */
 	err = scm_send(sock, msg, &scm, false);
 	if (err < 0)
 		return err;

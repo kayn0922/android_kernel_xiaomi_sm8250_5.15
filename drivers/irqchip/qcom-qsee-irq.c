@@ -62,12 +62,11 @@ static irqreturn_t qcom_qsee_irq_handler(int irq, void *data)
 	struct qcom_qsee_irq_chip *chip = data;
 	int i;
 
-	pr_info("qsee-irq: parent irq %d fired\n", irq);
+	/* DBG: does TZ poke the SP IPC early (boot wedge suspicion) */
+	pr_warn_once("qsee-irq: parent irq %d fired\n", irq);
 	for (i = 0; i < QSEE_IRQ_CNT; i++) {
-		if (irq == chip->parent_irqs[i]) {
-			pr_info("qsee-irq: forwarding to child %d\n", i);
+		if (irq == chip->parent_irqs[i])
 			generic_handle_domain_irq(chip->domain, i);
-		}
 	}
 	return IRQ_HANDLED;
 }

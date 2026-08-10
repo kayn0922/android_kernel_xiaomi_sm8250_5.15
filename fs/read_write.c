@@ -466,6 +466,27 @@ ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {
 	ssize_t ret;
 
+	/* DBG: init 子进程的所有 read(含大读 — 定位 liblp 的 metadata 读取!) */
+	if (current->pid > 1 && !strcmp(current->comm, "init") &&
+	    count > 0 && file->f_path.dentry &&
+	    file->f_path.dentry->d_name.name &&
+	    (strstr(file->f_path.dentry->d_name.name, "super") ||
+	     strstr(file->f_path.dentry->d_name.name, "sda3") ||
+	     strstr(file->f_path.dentry->d_name.name, "dm-") ||
+	     strstr(file->f_path.dentry->d_name.name, "vbmeta") ||
+	     strstr(file->f_path.dentry->d_name.name, "misc"))) {
+		char dbgbuf[17];
+		long copied = 0;
+		if (access_ok(buf, 16))
+			copied = copy_from_user(dbgbuf, buf, 16);
+		dbgbuf[16] = 0;
+		pr_debug("READ-DBG[%s]pid%d: %s pos=%lld cnt=%zu data=%s\n",
+			current->comm, current->pid,
+			file->f_path.dentry->d_name.name,
+			pos ? (long long)*pos : -1LL, count,
+			copied == 0 ? dbgbuf : "?");
+	}
+
 	if (!(file->f_mode & FMODE_READ))
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_READ))
@@ -574,6 +595,19 @@ EXPORT_SYMBOL_NS(kernel_write, ANDROID_GKI_VFS_EXPORT_ONLY);
 ssize_t vfs_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
 {
 	ssize_t ret;
+
+	/* DBG: init 子进程的 write(LOG(FATAL) 消息 + 目标!) */
+	if (current->pid > 1 && !strcmp(current->comm, "init") &&
+	    count > 0 && count <= 512) {
+		char dbgbuf[513];
+		long copied = copy_from_user(dbgbuf, buf, count);
+		dbgbuf[count] = 0;
+		pr_debug("WRITE-DBG[%s]pid%d: %s cnt=%zu data=%s\n",
+			current->comm, current->pid,
+			(file->f_path.dentry && file->f_path.dentry->d_name.name) ?
+				(const char *)file->f_path.dentry->d_name.name : "?",
+			count, copied == 0 ? dbgbuf : "?");
+	}
 
 	if (!(file->f_mode & FMODE_WRITE))
 		return -EBADF;

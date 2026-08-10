@@ -329,6 +329,8 @@ int fsverity_ioctl_enable(struct file *filp, const void __user *uarg)
 	struct inode *inode = file_inode(filp);
 	struct fsverity_enable_arg arg;
 	int err;
+	pr_debug("FSVERITY-DBG enable: %s (pid %d comm %s)\n",
+		file_dentry(filp)->d_name.name, current->pid, current->comm);
 
 	if (copy_from_user(&arg, uarg, sizeof(arg)))
 		return -EFAULT;

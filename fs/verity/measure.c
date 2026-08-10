@@ -28,6 +28,8 @@ int fsverity_ioctl_measure(struct file *filp, void __user *_uarg)
 	const struct fsverity_hash_alg *hash_alg;
 	struct fsverity_digest arg;
 
+	pr_debug("FSVERITY-DBG measure: %s (pid %d comm %s)\n",
+		file_dentry(filp)->d_name.name, current->pid, current->comm);
 	vi = fsverity_get_info(inode);
 	if (!vi)
 		return -ENODATA; /* not a verity file */

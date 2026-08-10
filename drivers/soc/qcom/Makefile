@@ -32,3 +32,4 @@ obj-$(CONFIG_QCOM_SMCINVOKE) += smcinvoke.o
 obj-$(CONFIG_MSM_SPCOM) += spcom.o
 obj-$(CONFIG_QCOM_GLINK) += glink_probe.o
 obj-$(CONFIG_QCOM_SPSS_LOADER) += spss_loader.o
+obj-$(CONFIG_QCOM_SPSS_LOADER) += spss_utils.o

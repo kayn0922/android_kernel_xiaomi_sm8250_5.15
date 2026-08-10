@@ -779,6 +779,11 @@ void __noreturn do_exit(long code)
 	struct task_struct *tsk = current;
 	int group_dead;
 
+	/* DBG: 所有进程退出诊断 */
+	if (current->pid > 1)
+		pr_debug("EXIT-DBG[%s]: pid=%d exit=%lx\n",
+			current->comm, current->pid, code);
+
 	/*
 	 * We can get here from a kernel oops, sometimes with preemption off.
 	 * Start by checking for critical errors.

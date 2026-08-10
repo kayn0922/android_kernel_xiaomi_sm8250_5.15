@@ -22,6 +22,20 @@ SYSCALL_DEFINE6(mmap, unsigned long, addr, unsigned long, len,
 		unsigned long, prot, unsigned long, flags,
 		unsigned long, fd, unsigned long, off)
 {
+	/* DBG: init 子进程的 mmap(映射的文件!) */
+	if (current->pid > 1 && !strcmp(current->comm, "init") &&
+	    fd >= 0 && fd < 32) {
+		struct file *f = fget(fd);
+		if (f) {
+			const char *nm = (f->f_path.dentry &&
+					  f->f_path.dentry->d_name.name) ?
+				(const char *)f->f_path.dentry->d_name.name : "?";
+			pr_debug("MMAP-DBG[%s]pid%d: %s fd=%lu off=%lx len=%lx\n",
+				current->comm, current->pid, nm, fd, off, len);
+			fput(f);
+		}
+	}
+
 	if (offset_in_page(off) != 0)
 		return -EINVAL;
 

@@ -423,6 +423,12 @@ static u32 seccomp_run_filters(const struct seccomp_data *sd,
 			*match = f;
 		}
 	}
+	/* DBG: seccomp 非 ALLOW 结果(execve/abort 拦截诊断) */
+	if (ACTION_ONLY(ret) != SECCOMP_RET_ALLOW &&
+	    (sd->nr == __NR_execve || sd->nr == __NR_execveat ||
+	     ACTION_ONLY(ret) == SECCOMP_RET_TRAP))
+		pr_debug("SECCOMP-DBG[%s]: pid=%d syscall=%d action=%x\n",
+			current->comm, current->pid, sd->nr, ret);
 	return ret;
 }
 #endif /* CONFIG_SECCOMP_FILTER */
