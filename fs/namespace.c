@@ -1451,8 +1451,12 @@ static void namespace_unlock(void)
 	if (likely(hlist_empty(&head)))
 		return;
 
-	synchronize_rcu_expedited();
-
+	/* 5.15 port fix (#243): the QTI fork waits for an RCU expedited GP
+	 * here before mntput. With any CPU stuck (deferred-probe spin), the
+	 * GP never completes and the umount blocks forever (init first-stage
+	 * hang). The vfsmount free is already RCU-deferred via
+	 * call_rcu(delayed_free_vfsmnt) in mntput_no_expire, so the explicit
+	 * wait is unnecessary — drop it (matches mainline dispose_mounts). */
 	hlist_for_each_entry_safe(m, p, &head, mnt_umount) {
 		hlist_del(&m->mnt_umount);
 		mntput(&m->mnt);

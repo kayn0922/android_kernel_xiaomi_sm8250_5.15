@@ -18,6 +18,7 @@
 #include <linux/platform_device.h>
 #include <linux/phy/phy.h>
 #include <linux/usb/of.h>
+#include <linux/usb/otg.h>
 #include <linux/reset.h>
 #include <linux/iopoll.h>
 
@@ -887,7 +888,11 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	if (ret)
 		goto depopulate;
 
-	qcom->mode = usb_get_dr_mode(&qcom->dwc3->dev);
+	/* 5.15 port fix (#241): usb_get_dr_mode() deadlocks on this platform —
+	 * TZ-era #174 showed it spinning on devtree_lock (RCU stall ~21-37s,
+	 * deferred probe wedged, spss loader starved). Android needs gadget
+	 * mode only (ADB/MTP); dwc3 core already forced dr_mode=gadget. */
+	qcom->mode = USB_DR_MODE_PERIPHERAL;
 
 	/* enable vbus override for device mode */
 	if (qcom->mode != USB_DR_MODE_HOST)
