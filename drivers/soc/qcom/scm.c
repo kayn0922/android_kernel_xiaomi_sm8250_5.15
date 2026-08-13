@@ -317,12 +317,6 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 	int ret, retry_count = 0;
 	u64 x0;
 
-	/* DBG: SCM call tracing (5.15 port TZ debug) */
-	pr_info("KDBG-SCM fn=0x%x arginfo=0x%x args=%llx,%llx,%llx,%llx,%llx caller=%pS\n",
-		fn_id, desc->arginfo, desc->args[0], desc->args[1],
-		desc->args[2], desc->args[3], desc->args[4],
-		__builtin_return_address(0));
-
 	if (unlikely(!is_scm_armv8()))
 		return -ENODEV;
 
@@ -339,8 +333,13 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 	 * the SMC64 convention; use it. */
 	/* 5.15 port fix (#246): PIL (pas) calls — SPSS pas_init_image/
 	 * mem_setup/auth_and_reset all return -EINVAL with the SMC64 bit
-	 * set; this TZ expects the SMC32 convention for the PIL service. */
-	if (SCM_SVC_ID(fn_id) == 0x02)
+	 * set; this TZ expects the SMC32 convention for the PIL service.
+	 * The svc-byte check alone is not enough: QSEEOS fn ids
+	 * (0x32000000, e.g. the 0x32000206 listener-register) decode to
+	 * the same svc byte (0x02) and MUST keep the SMC64 bit — else the
+	 * listener-registration race (5-15% TZ wedge) comes back. Gate the
+	 * SMC32 fallback on the SIP prefix. */
+	if ((fn_id & 0xFF000000) == 0x02000000 && SCM_SVC_ID(fn_id) == 0x02)
 		x0 = fn_id | scm_version_mask;
 	else
 		x0 = fn_id | scm_version_mask | 0x80000000;
@@ -393,11 +392,6 @@ out:
 	if (ret < 0)
 		pr_err("scm_call failed: func id %#llx, ret: %d, syscall returns: %#llx, %#llx, %#llx\n",
 			x0, ret, desc->ret[0], desc->ret[1], desc->ret[2]);
-	/* DBG: return trace for keymaster TA SEND (0x30000006) */
-	if (fn_id == 0x30000006)
-		pr_info("KDBG-SCM-RET fn=0x%x ret=%d resp=%llx %llx %llx\n",
-			fn_id, ret, desc->ret[0], desc->ret[1], desc->ret[2]);
-
 	if (arglen > N_REGISTER_ARGS)
 		qtee_shmbridge_free_shm(&desc->shm);
 	if (ret < 0)

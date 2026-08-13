@@ -465,7 +465,10 @@ static int __init qtee_shmbridge_init(void)
 exit_destroy_pool:
 	gen_pool_destroy(default_bridge.genpool);
 exit_freebuf:
-	free_pages((long)default_bridge.vaddr, get_order(default_bridge.size));
+	/* PORT-FIX(2026-08-13, 4.19 对比): vaddr 是 memremap 的映射
+	 * (no-map qseecom_secmem),free_pages 是錯的;4.19 用 RAM 池時
+	 * 才是 free_pages。 */
+	memunmap(default_bridge.vaddr);
 exit:
 	return ret;
 }

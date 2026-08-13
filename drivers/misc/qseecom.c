@@ -1188,13 +1188,6 @@ static int qseecom_scm_call2(uint32_t svc_id, uint32_t tz_cmd_id,
 		break;
 	}
 	} /*end of switch svc_id */
-	/* DBG(5.15 port): emerg-level trace of every qseecom SCM call.
-	 * TZ can hang on keymaster TA calls (fn=0x30000006, CPU stuck in
-	 * EL3) — pstore console writes reserved RAM in realtime, so this
-	 * line is the last reliable record before a hang. */
-	pr_emerg("KDBG-QS: svc 0x%x tzcmd 0x%x qseos 0x%x smc 0x%x caller %pS\n",
-		svc_id, tz_cmd_id, qseos_cmd_id, smc_id,
-		__builtin_return_address(0));
 	scm_resp->result = desc.ret[0];
 	scm_resp->resp_type = desc.ret[1];
 	scm_resp->data = desc.ret[2];
@@ -2163,6 +2156,10 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 	size_t cmd_len;
 	struct sglist_info *table = NULL;
 
+	pr_info("KDBG-INCOMPLETE: app %d(%s) lstnr %d result %d\n",
+		data->client.app_id, data->client.app_name, resp->data,
+		resp->result);
+
 	qseecom.app_block_ref_cnt++;
 	while (resp->result == QSEOS_RESULT_INCOMPLETE) {
 		lstnr = resp->data;
@@ -2541,6 +2538,10 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 	void *cmd_buf = NULL;
 	size_t cmd_len;
 	struct sglist_info *table = NULL;
+
+	pr_info("KDBG-INCOMPLETE-RE: app %d(%s) lstnr %d result %d\n",
+		data->client.app_id, data->client.app_name, resp->data,
+		resp->result);
 
 	while (ret == 0 && resp->result == QSEOS_RESULT_INCOMPLETE) {
 		lstnr = resp->data;
@@ -3169,6 +3170,23 @@ static int __qseecom_unload_app(struct qseecom_dev_handle *data,
 	struct qseecom_command_scm_resp resp;
 	int ret = 0;
 
+	/* DBG-SP: SP firmware loaded <=> code-size reg (0x1881008) != 0
+	 * (NOT the glink channel reg 0x1885008 — that one is nonzero even
+	 * with SP down). With SP down, TZ hangs inside app shutdown /
+	 * TA-resume SMCs and the calling CPU is lost for good
+	 * (#329 CPU6, #330 CPU4 mlipayd, #331/#332 unload kthread). */
+	{
+		static void __iomem *spss_code_size_reg;
+
+		if (!spss_code_size_reg)
+			spss_code_size_reg = ioremap(0x1881008, 0x10);
+		if (spss_code_size_reg && !readl_relaxed(spss_code_size_reg)) {
+			pr_warn("KDBG-SP-GUARD: SP down, skip shutdown app %d\n",
+				app_id);
+			return -ENODEV;
+		}
+	}
+
 	/* Populate the structure for sending scm call to load image */
 	req.qsee_cmd_id = QSEOS_APP_SHUTDOWN_COMMAND;
 	req.app_id = app_id;
@@ -3220,8 +3238,8 @@ static int qseecom_unload_app(struct qseecom_dev_handle *data,
 		return -EINVAL;
 	}
 
-	pr_debug("unload app %d(%s), app_crash flag %d\n", data->client.app_id,
-			data->client.app_name, app_crash);
+	pr_info("KDBG-UNLOAD: unload app %d(%s), app_crash flag %d\n",
+		data->client.app_id, data->client.app_name, app_crash);
 
 	if (!memcmp(data->client.app_name, "keymaste", strlen("keymaste"))) {
 		pr_debug("Do not unload keymaster app from tz\n");
@@ -3368,7 +3386,7 @@ static void __qseecom_processing_pending_unload_app(void)
 		entry = list_entry(pos,
 			struct qseecom_unload_app_pending_list, list);
 		if (entry && entry->data) {
-			pr_debug("process pending unload app %d (%s)\n",
+			pr_info("KDBG-UNLOAD: process pending unload app %d (%s)\n",
 				entry->data->client.app_id,
 				entry->data->client.app_name);
 			mutex_unlock(&unload_app_pending_list_lock);
@@ -4620,11 +4638,8 @@ static int qseecom_receive_req(struct qseecom_dev_handle *data)
 			return -ERESTARTSYS;
 		}
 		if (wret == 0 &&
-		    !__qseecom_listener_has_rcvd_req(data, this_lstnr)) {
-			pr_info("KDBG-TA-WAIT: lstnr %d no TA req, still waiting (abort=%d)\n",
-				(uint32_t)data->listener.id, data->abort);
+		    !__qseecom_listener_has_rcvd_req(data, this_lstnr))
 			continue;
-		}
 
 		if (data->abort) {
 			pr_err("Aborting Listener Service = %d\n",

@@ -200,6 +200,15 @@ static int qcom_scm_call(struct device *dev, const struct qcom_scm_desc *desc,
 	switch (__get_convention()) {
 	case SMC_CONVENTION_ARM_32:
 	case SMC_CONVENTION_ARM_64:
+		/* PORT-FIX: this TZ negotiates the SMC64 convention globally
+		 * ("smc arm 64"), but its PIL service rejects SMC64 calls with
+		 * -EINVAL (empirical, mirrors the #246 quirk in the legacy
+		 * drivers/soc/qcom/scm.c layer). Force SMC32 for PIL so the
+		 * SPSS pas_init_image/mem_setup/auth_and_reset sequence in
+		 * spss_loader can actually authenticate the firmware. */
+		if (desc->svc == QCOM_SCM_SVC_PIL)
+			return __scm_smc_call(dev, desc, SMC_CONVENTION_ARM_32,
+					      res, false);
 		return scm_smc_call(dev, desc, res, false);
 	case SMC_CONVENTION_LEGACY:
 		return scm_legacy_call(dev, desc, res);
