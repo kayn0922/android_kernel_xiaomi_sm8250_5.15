@@ -1345,11 +1345,54 @@ static const struct msm_pinctrl_soc_data sm8250_pinctrl = {
 
 static int sm8250_pinctrl_probe(struct platform_device *pdev)
 {
+	/*
+	 * PORT-FIX: the frozen kona dtb describes the TLMM as a single 16MB
+	 * window at 0xf000000 with no reg-names, while the msm pinctrl core
+	 * expects named per-tile resources ("west"/"south"/"north").
+	 * Synthesize them from the single window; tile offsets follow the
+	 * upstream sm8250.dtsi layout (0xf100000/0xf500000/0xf900000).
+	 * Non-MEM resources (the TLMM irq) are preserved.
+	 */
+	if (of_device_is_compatible(pdev->dev.of_node, "qcom,kona-pinctrl") &&
+	    !platform_get_resource_byname(pdev, IORESOURCE_MEM,
+					  sm8250_tiles[0])) {
+		static const resource_size_t tile_offs[] = {
+			0x100000, 0x500000, 0x900000,
+		};
+		struct resource *res, *old;
+		int i, j = 0, t;
+
+		old = pdev->resource;
+		res = devm_kcalloc(&pdev->dev,
+				   pdev->num_resources + ARRAY_SIZE(sm8250_tiles),
+				   sizeof(*res), GFP_KERNEL);
+		if (!res)
+			return -ENOMEM;
+
+		for (i = 0; i < pdev->num_resources; i++) {
+			if (resource_type(&old[i]) != IORESOURCE_MEM) {
+				res[j++] = old[i];
+				continue;
+			}
+			for (t = 0; t < ARRAY_SIZE(sm8250_tiles); t++) {
+				res[j].name = sm8250_tiles[t];
+				res[j].start = old[i].start + tile_offs[t];
+				res[j].end = res[j].start + 0x300000 - 1;
+				res[j].flags = IORESOURCE_MEM;
+				j++;
+			}
+		}
+		pdev->resource = res;
+		pdev->num_resources = j;
+	}
+
 	return msm_pinctrl_probe(pdev, &sm8250_pinctrl);
 }
 
 static const struct of_device_id sm8250_pinctrl_of_match[] = {
 	{ .compatible = "qcom,sm8250-pinctrl", },
+	/* PORT-FIX: frozen kona dtb names the TLMM node "qcom,kona-pinctrl" */
+	{ .compatible = "qcom,kona-pinctrl", },
 	{ },
 };
 

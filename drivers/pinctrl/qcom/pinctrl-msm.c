@@ -1306,7 +1306,19 @@ static int msm_gpio_init(struct msm_pinctrl *pctrl)
 	girq->handler = handle_bad_irq;
 	girq->parents[0] = pctrl->irq;
 
+	/*
+	 * PORT-FIX: the 5.x gpio core bulk-reads every pin's direction via
+	 * ->get_direction during gpiochip_add_data; on this kona build the
+	 * TLMM aborts some of those AHB reads this early in boot (4.19's
+	 * gpio core never bulk-read at registration, so the vendor kernel
+	 * survives). Register with ->get_direction masked, then restore it
+	 * so runtime direction queries still hit the hardware once the AO
+	 * domain has settled.
+	 */
+	chip->get_direction = NULL;
 	ret = gpiochip_add_data(&pctrl->chip, pctrl);
+	if (!ret)
+		chip->get_direction = msm_gpio_get_direction;
 	if (ret) {
 		dev_err(pctrl->dev, "Failed register gpiochip\n");
 		return ret;
