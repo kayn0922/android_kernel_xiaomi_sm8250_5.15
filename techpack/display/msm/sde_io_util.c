@@ -148,8 +148,11 @@ int msm_dss_config_vreg(struct device *dev, struct dss_vreg *in_vreg,
 			curr_vreg = &in_vreg[i];
 			curr_vreg->vreg = regulator_get(dev,
 				curr_vreg->vreg_name);
-			rc = PTR_ERR(curr_vreg->vreg);
-			if (rc) {
+			/* PORT-FIX(2026-08-14): 4.19 用 PTR_RET(成功=0);
+			 * 移植机械替换成 PTR_ERR —— 成功返回的有效指针被
+			 * 抽出非零值 → 假失败。改 IS_ERR 判断。 */
+			if (IS_ERR(curr_vreg->vreg)) {
+				rc = PTR_ERR(curr_vreg->vreg);
 				DEV_ERR("%pS->%s: %s get failed. rc=%d\n",
 					 __builtin_return_address(0), __func__,
 					 curr_vreg->vreg_name, rc);
@@ -237,8 +240,10 @@ int msm_dss_enable_vreg(struct dss_vreg *in_vreg, int num_vreg, int enable)
 
 	if (enable) {
 		for (i = 0; i < num_vreg; i++) {
-			rc = PTR_ERR(in_vreg[i].vreg);
-			if (rc) {
+			/* PORT-FIX(2026-08-14): PTR_RET -> PTR_ERR 机械替换
+			 * 同 151 行 —— 有效 regulator 指针被抽出非零值 */
+			if (IS_ERR(in_vreg[i].vreg)) {
+				rc = PTR_ERR(in_vreg[i].vreg);
 				DEV_ERR("%pS->%s: %s regulator error. rc=%d\n",
 					__builtin_return_address(0), __func__,
 					in_vreg[i].vreg_name, rc);
@@ -366,8 +371,12 @@ int msm_dss_get_clk(struct device *dev, struct dss_clk *clk_arry, int num_clk)
 
 	for (i = 0; i < num_clk; i++) {
 		clk_arry[i].clk = clk_get(dev, clk_arry[i].clk_name);
-		rc = PTR_ERR(clk_arry[i].clk);
-		if (rc) {
+		/* PORT-FIX(2026-08-14): 4.19 用 PTR_RET;机械替换成 PTR_ERR
+		 * 后,成功返回的 clk 指针(0xffff8000...)截断成 int 得非零值
+		 * → mdss_pll probe "iface_clk get failed rc=424445568" 假失败
+		 * → dsi-display 永久 defer、面板点不亮。改 IS_ERR 判断。 */
+		if (IS_ERR(clk_arry[i].clk)) {
+			rc = PTR_ERR(clk_arry[i].clk);
 			DEV_ERR("%pS->%s: '%s' get failed. rc=%d\n",
 				__builtin_return_address(0), __func__,
 				clk_arry[i].clk_name, rc);

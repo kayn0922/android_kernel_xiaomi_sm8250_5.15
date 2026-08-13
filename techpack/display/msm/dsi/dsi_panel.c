@@ -225,8 +225,11 @@ static int dsi_panel_vreg_get(struct dsi_panel *panel)
 	for (i = 0; i < panel->power_info.count; i++) {
 		vreg = devm_regulator_get(panel->parent,
 					  panel->power_info.vregs[i].vreg_name);
-		rc = PTR_ERR(vreg);
-		if (rc) {
+		/* PORT-FIX(2026-08-14): 4.19 用 PTR_RET;PTR_ERR 机械替换把
+		 * 成功的 regulator 指针抽出非零值 → panel 假失败(同
+		 * dsi_phy.c 2026-08-13 一案的姊妹现场)。 */
+		if (IS_ERR(vreg)) {
+			rc = PTR_ERR(vreg);
 			DSI_ERR("failed to get %s regulator\n",
 			       panel->power_info.vregs[i].vreg_name);
 			goto error_put;
