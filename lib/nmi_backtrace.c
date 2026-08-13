@@ -14,7 +14,10 @@
  *  Bits copied from original nmi.c file
  */
 #include <linux/cpumask.h>
+#include <linux/smp.h>
 #include <linux/delay.h>
+#include <linux/sched.h>
+#include <linux/rcupdate.h>
 #include <linux/kprobes.h>
 #include <linux/nmi.h>
 #include <linux/cpu.h>
@@ -73,6 +76,42 @@ void nmi_trigger_cpumask_backtrace(const cpumask_t *mask,
 			break;
 		mdelay(1);
 		touch_softlockup_watchdog();
+	}
+
+	/*
+	 * The CPUs that did not respond are usually the interesting ones
+	 * (e.g. stuck in firmware). Name them explicitly.
+	 */
+	if (!cpumask_empty(to_cpumask(backtrace_mask))) {
+		int cpu;
+
+		pr_err("NMI backtrace: no response from CPUs %*pbl\n",
+		       nr_cpumask_bits, to_cpumask(backtrace_mask));
+
+		/*
+		 * Name the tasks occupying each silent CPU. A CPU trapped in
+		 * firmware (TZ/SMC) cannot take the pseudo-NMI, so its
+		 * current task name is often the only clue available.
+		 */
+		rcu_read_lock();
+		for_each_cpu(cpu, to_cpumask(backtrace_mask)) {
+			struct task_struct *g, *p;
+			bool found = false;
+
+			for_each_process_thread(g, p) {
+				if (task_cpu(p) != cpu || !READ_ONCE(p->on_cpu))
+					continue;
+				pr_err("NMI backtrace: CPU %d runs %s[%d] state=0x%x preempt=0x%llx\n",
+				       cpu, p->comm, p->pid,
+				       (unsigned int)READ_ONCE(p->__state),
+				       (unsigned long long)task_thread_info(p)->preempt_count);
+				found = true;
+			}
+			if (!found)
+				pr_err("NMI backtrace: CPU %d has no on-cpu task?\n",
+				       cpu);
+		}
+		rcu_read_unlock();
 	}
 
 	/*

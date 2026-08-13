@@ -15,6 +15,7 @@
 #include <linux/mm.h>
 #include <linux/cpu.h>
 #include <linux/nmi.h>
+#include <linux/smp.h>
 #include <linux/init.h>
 #include <linux/module.h>
 #include <linux/sysctl.h>
@@ -163,7 +164,8 @@ static void lockup_detector_update_enable(void)
 #define SOFTLOCKUP_DELAY_REPORT	ULONG_MAX
 
 #ifdef CONFIG_SMP
-int __read_mostly sysctl_softlockup_all_cpu_backtrace;
+/* debug: default-on while hunting the sm8250 boot stall (was cmdline intent) */
+int __read_mostly sysctl_softlockup_all_cpu_backtrace = 1;
 #endif
 
 static struct cpumask watchdog_allowed_mask __read_mostly;
