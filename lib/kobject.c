@@ -758,10 +758,6 @@ void kobject_put(struct kobject *kobj)
 			WARN(1, KERN_WARNING
 				"kobject: '%s' (%p): is not initialized, yet kobject_put() is being called.\n",
 			     kobject_name(kobj), kobj);
-		/* DBG: which kobject release wedges the boot */
-		pr_info_ratelimited("DBG-KOBJ-PUT[%s]: '%s' from %pS\n",
-				    current->comm, kobject_name(kobj),
-				    __builtin_return_address(0));
 		kref_put(&kobj->kref, kobject_release);
 	}
 }

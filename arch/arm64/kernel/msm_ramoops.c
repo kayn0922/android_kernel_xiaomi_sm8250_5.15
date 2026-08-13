@@ -246,8 +246,6 @@ static void dbg_proc_dump_fn(struct work_struct *work)
 
 static int __init dbg_proc_dump_init(void)
 {
-	schedule_delayed_work(&dbg_proc_dump_work, 30 * HZ);
 	return 0;
 }
 late_initcall(dbg_proc_dump_init);
-

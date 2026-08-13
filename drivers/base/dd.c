@@ -151,6 +151,8 @@ static void deferred_probe_work_func(struct work_struct *work)
 
 		dev_dbg(dev, "Retrying from deferred list\n");
 		bus_probe_device(dev);
+		/* DBG: probe 已返回,清掉看门狗,避免误报卡在 probe */
+		dbg_probe_tsk = NULL;
 		mutex_lock(&deferred_probe_mutex);
 
 		put_device(dev);
