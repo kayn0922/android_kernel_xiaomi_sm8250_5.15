@@ -335,8 +335,10 @@ static int qcom_glink_tx(struct qcom_glink *glink,
 
 	qcom_glink_tx_write(glink, hdr, hlen, data, dlen);
 
-	mbox_send_message(glink->mbox_chan, NULL);
-	mbox_client_txdone(glink->mbox_chan, 0);
+	if (glink->mbox_chan) {
+		mbox_send_message(glink->mbox_chan, NULL);
+		mbox_client_txdone(glink->mbox_chan, 0);
+	}
 
 out:
 	spin_unlock_irqrestore(&glink->tx_lock, flags);
@@ -1024,8 +1026,10 @@ static irqreturn_t qcom_glink_native_intr(int irq, void *data)
 		case RPM_CMD_READ_NOTIF:
 			qcom_glink_rx_advance(glink, ALIGN(sizeof(msg), 8));
 
-			mbox_send_message(glink->mbox_chan, NULL);
-			mbox_client_txdone(glink->mbox_chan, 0);
+			if (glink->mbox_chan) {
+				mbox_send_message(glink->mbox_chan, NULL);
+				mbox_client_txdone(glink->mbox_chan, 0);
+			}
 			break;
 		case RPM_CMD_INTENT:
 			qcom_glink_handle_intent(glink, param1, param2, avail);
@@ -1696,9 +1700,16 @@ struct qcom_glink *qcom_glink_native_probe(struct device *dev,
 	glink->mbox_client.knows_txdone = true;
 	glink->mbox_chan = mbox_request_channel(&glink->mbox_client, 0);
 	if (IS_ERR(glink->mbox_chan)) {
-		if (PTR_ERR(glink->mbox_chan) != -EPROBE_DEFER)
-			dev_err(dev, "failed to acquire IPC channel\n");
-		return ERR_CAST(glink->mbox_chan);
+		/* PORT-FIX(2026-08-13): 4.19 的 glink spss 根本没有门铃 ——
+		 * TX 只写 SMEM FIFO + 更新 head,SP 固件自己轮询(4.19 驱动
+		 * 全程无 mbox/寄存器 poke,同样的 SP 固件在 4.19 上工作正常)。
+		 * akita 基线的 mbox 是 msm-5.15 风格的后加机制,channel 拿不到
+		 * 就把发送点降级为纯 FIFO(与 4.19 完全同构),不再让 spss
+		 * edge 注册失败。 */
+		dev_warn(dev, "failed to acquire IPC channel (err %ld), "
+			 "falling back to poll-based spss transport\n",
+			 PTR_ERR(glink->mbox_chan));
+		glink->mbox_chan = NULL;
 	}
 
 	irq = of_irq_get(dev->of_node, 0);

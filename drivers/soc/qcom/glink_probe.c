@@ -50,17 +50,43 @@ static DECLARE_DELAYED_WORK(spss_retry_work, glink_probe_spss_retry);
 static void glink_probe_spss_retry(struct work_struct *work)
 {
 	struct edge_info *einfo, *tmp;
+	static unsigned int retry_delay = 2;
 
 	list_for_each_entry_safe(einfo, tmp, &edge_infos, list) {
 		if (einfo->ssr_label && !strcmp(einfo->ssr_label, "spss") &&
 		    einfo->glink == NULL) {
-			pr_info("glink_probe: retrying spss register\n");
+			pr_info("glink_probe: retrying spss register (delay %us)\n",
+				retry_delay);
 			einfo->register_fn(einfo);
-			if (einfo->glink == NULL)
+			if (einfo->glink == NULL) {
 				mod_delayed_work(system_wq, &spss_retry_work,
-						 2 * HZ);
+						 retry_delay * HZ);
+				if (retry_delay < 30)
+					retry_delay *= 2;
+			}
 		}
 	}
+}
+
+static int glink_probe_spss_reg(struct edge_info *einfo)
+{
+	struct device *dev = einfo->dev;
+
+	einfo->glink = qcom_glink_spss_register(dev, einfo->node);
+	if (IS_ERR_OR_NULL(einfo->glink)) {
+		GLINK_ERR(dev, "register failed for %s\n", einfo->ssr_label);
+		einfo->glink = NULL;
+	}
+
+	return 0;
+}
+
+static void glink_probe_spss_unreg(struct edge_info *einfo)
+{
+	if (einfo->glink)
+		qcom_glink_spss_unregister(einfo->glink);
+
+	einfo->glink = NULL;
 }
 
 static int glink_probe_ssr_cb(struct notifier_block *this,
@@ -105,27 +131,6 @@ static void glink_probe_smem_unreg(struct edge_info *einfo)
 	einfo->glink = NULL;
 	GLINK_INFO("unregister for %s\n", einfo->ssr_label);
 }
-static int glink_probe_spss_reg(struct edge_info *einfo)
-{
-	struct device *dev = einfo->dev;
-
-	einfo->glink = qcom_glink_spss_register(dev, einfo->node);
-	if (IS_ERR_OR_NULL(einfo->glink)) {
-		GLINK_ERR(dev, "register failed for %s\n", einfo->ssr_label);
-		einfo->glink = NULL;
-	}
-
-	return 0;
-}
-
-static void glink_probe_spss_unreg(struct edge_info *einfo)
-{
-	if (einfo->glink)
-		qcom_glink_spss_unregister(einfo->glink);
-
-	einfo->glink = NULL;
-}
-
 static void probe_subsystem(struct device *dev, struct device_node *np)
 {
 	struct edge_info *einfo;
@@ -158,18 +163,35 @@ static void probe_subsystem(struct device *dev, struct device_node *np)
 		return;
 	}
 
+	/* DBG (5.15 port): which edges does the probe helper see? */
+	pr_info("glink_probe: edge %s label=%s transport=%s\n",
+		einfo->ssr_label, einfo->glink_label, transport);
+
+	/*
+	 * 5.15 port: register the SPSS edge directly (4.19 behaviour).
+	 * The SP firmware is booted by UEFI and runs its own glink
+	 * service; the edge handshake works without the qcom_spss rproc
+	 * attach (which never completes here — the SP2SOC interrupt
+	 * path differs from the stock 5.15 platform). The qcom_spss
+	 * attach path must NOT register the edge again; qcom_spss.c is
+	 * patched accordingly (its glink subdev start is a no-op).
+	 */
+	if (!strcmp(transport, "spss")) {
+		einfo->register_fn = glink_probe_spss_reg;
+		einfo->unregister_fn = glink_probe_spss_unreg;
+		einfo->glink = NULL;
+		einfo->nb.notifier_call = glink_probe_ssr_cb;
+		einfo->notifier_handle = NULL;
+		/* add to the list BEFORE scheduling the retry work, which
+		 * walks edge_infos to find the spss edge */
+		list_add_tail(&einfo->list, &edge_infos);
+		mod_delayed_work(system_wq, &spss_retry_work, 2 * HZ);
+		return;
+	}
+
 	if (!strcmp(transport, "smem")) {
 		einfo->register_fn = glink_probe_smem_reg;
 		einfo->unregister_fn = glink_probe_smem_unreg;
-	} else if (!strcmp(transport, "spss")) {
-		einfo->register_fn = glink_probe_spss_reg;
-		einfo->unregister_fn = glink_probe_spss_unreg;
-		/* 5.15 port: stock order is INIT DONE (spcom powerup) BEFORE
-		 * glink channel registration (SSR callback). Here spcom's
-		 * INIT DONE write happens at its probe (~9s), so delay the
-		 * spss channel registration until after that. */
-		einfo->glink = NULL;
-		mod_delayed_work(system_wq, &spss_retry_work, 10 * HZ);
 	}
 
 	einfo->nb.notifier_call = glink_probe_ssr_cb;

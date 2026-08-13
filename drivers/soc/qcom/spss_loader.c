@@ -89,6 +89,26 @@ static void spss_load_work_fn(struct work_struct *work)
 	bool relocate = false;
 	int i, ret;
 
+	/* PORT-FIX(2026-08-13, 4.19 对比): 4.19 内核从不对已运行的 SP 做
+	 * PAS auth_and_reset —— SP 固件由 UEFI 装载并运行 glink。这里若
+	 * 检测到 SP 已在跑(code-size 寄存器非 0)就完全跳过加载,防止
+	 * 把活着的 SP 强制重置。 */
+	{
+		void __iomem *cs = ioremap(0x1881008, 0x10);
+
+		if (cs) {
+			u32 code_size = readl_relaxed(cs);
+
+			iounmap(cs);
+			if (code_size) {
+				pr_info("spss: SP already running "
+					"(code_size=0x%x), skip PAS load\n",
+					code_size);
+				return;
+			}
+		}
+	}
+
 	/* wait for the modem partition to be mounted */
 	mdt = spss_read_file(SPSS_FW_PATH ".mdt", &mdt_len);
 	if (!mdt) {
@@ -139,22 +159,17 @@ static void spss_load_work_fn(struct work_struct *work)
 		kfree(mdt);
 		return;
 	}
-	/* Rebuild the metadata with the hash segment placed at phdr1.p_offset
-	 * (0x1000): the mdt packs the hash at offset 148 (end of file), but
-	 * TZ reads it at phdr1.p_offset within the metadata buffer — passing
-	 * the raw mdt makes TZ read garbage there (EINVAL). */
-	metadata = kzalloc(phdrs[1].p_offset + phdrs[1].p_filesz, GFP_KERNEL);
+	/* 修正(2026-08-12):TZ 期望 ehdr 与 hash 段紧密相连无 padding
+	 * (qcom_mdt_read_metadata 语义);packed mdt 本身就是
+	 * [ehdr 148B][hash 6712B] 连续布局,原样整包传入即可。
+	 * 之前按 phdr1.p_offset=0x1000 重建(中间塞 0 padding)被 TZ 拒 -EINVAL。 */
+	metadata = kmemdup(mdt, mdt_len, GFP_KERNEL);
 	if (!metadata) {
 		kfree(mdt);
 		return;
 	}
-	/* ELF header + phdr table at the start; hash from the mdt tail */
-	memcpy(metadata, mdt, 52 + ehdr->e_phnum * sizeof(*phdrs));
-	memcpy(metadata + phdrs[1].p_offset,
-	       mdt + (mdt_len - phdrs[1].p_filesz), phdrs[1].p_filesz);
-	metadata_len = phdrs[1].p_offset + phdrs[1].p_filesz;
-	pr_info("spss: metadata rebuilt: %zu bytes (hash@0x%x)\n",
-		metadata_len, phdrs[1].p_offset);
+	metadata_len = mdt_len;
+	pr_info("spss: metadata packed: %zu bytes\n", metadata_len);
 
 	/* DBG: UEFI staging — region + CMAC buffer (before any early return) */
 	{

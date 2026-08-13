@@ -53,6 +53,7 @@
 #include <linux/poll.h>	/* POLLOUT */
 #include <linux/platform_device.h>
 #include <linux/of.h>		/* of_property_count_strings() */
+#include <linux/remoteproc.h>	/* rproc_boot() - 5.15 port: SPSS attach */
 #include <linux/workqueue.h>
 #include <linux/delay.h>	/* msleep() */
 #include <linux/dma-buf.h>
@@ -227,6 +228,14 @@ struct spcom_device {
 
 	struct completion rpmsg_state_change;
 	atomic_t rpmsg_dev_count;
+
+	/* 5.15 port: SPSS remoteproc (qcom_spss). The SP is staged and
+	 * started by UEFI; the kernel remoteproc attaches to it. Nothing
+	 * in this vendor userspace issues the restart command that stock
+	 * 5.15 systems use to trigger the attach, so do it on the first
+	 * send_command. */
+	struct rproc *spss_rproc;
+	bool spss_booted;
 
 	/* rx data path */
 	struct list_head    rx_list_head;
@@ -1281,6 +1290,22 @@ static int spcom_handle_write(struct spcom_channel *ch,
 
 	switch (cmd_id) {
 	case SPCOM_CMD_SEND:
+		/* 5.15 port: first command from userspace (qseecomd) kicks
+		 * the SPSS rproc attach. SP was booted by UEFI; attach
+		 * confirms it and brings up the glink edge. rproc_boot is
+		 * idempotent; on failure (SP down) userspace retries. */
+		if (spcom_dev->spss_rproc && !spcom_dev->spss_booted) {
+			int rret = rproc_boot(spcom_dev->spss_rproc);
+
+			if (rret == -ETIMEDOUT)
+				pr_err("spcom: spss attach timed out (SP not up?)\n");
+			else if (rret)
+				pr_err("spcom: spss boot failed [%d]\n", rret);
+			else {
+				pr_info("spcom: spss attached ok\n");
+				spcom_dev->spss_booted = true;
+			}
+		}
 		if (ch->is_sharable) {
 			/* Channel shared, mutex protect TxRx */
 			mutex_lock(&ch->shared_sync_lock);
@@ -2526,6 +2551,28 @@ static int spcom_probe(struct platform_device *pdev)
 	spcom_dev->pdev = pdev;
 	/* start counting exposed channel char devices from 1 */
 	atomic_set(&spcom_dev->chdev_count, 1);
+	/* 5.15 port: resolve the SPSS remoteproc. The qcom_spss driver
+	 * registers it late (after the deferred UFS/SCM work settles,
+	 * ~8.5s), while spcom probes early — defer until the rproc is
+	 * available so the first userspace command can trigger the
+	 * attach. A DT without qcom,rproc-handle (stock 4.19 layout)
+	 * keeps the old behaviour. */
+	{
+		struct property *prop = of_find_property(np, "qcom,rproc-handle", NULL);
+
+		spcom_dev->spss_rproc = NULL;
+		spcom_dev->spss_booted = false;
+		if (prop) {
+			spcom_dev->spss_rproc =
+				rproc_get_by_phandle(be32_to_cpup(prop->value));
+			if (!spcom_dev->spss_rproc) {
+				pr_err("spcom: can't find spss rproc, deferring\n");
+				ret = -EPROBE_DEFER;
+				goto fail_alloc;
+			}
+			pr_info("spcom: spss rproc found\n");
+		}
+	}
 	init_completion(&spcom_dev->rpmsg_state_change);
 	atomic_set(&spcom_dev->rpmsg_dev_count, 0);
 
@@ -2567,6 +2614,17 @@ fail_while_chardev_reg:
 	spcom_dev = NULL;
 
 	return -ENODEV;
+
+fail_alloc:
+	/* 5.15 port: SPSS rproc not up yet — drop the allocation and let
+	 * the driver core retry the probe. spcom_dev is a global singleton;
+	 * clearing it lets the next probe allocate fresh. */
+	if (spcom_dev && spcom_dev->spss_rproc)
+		rproc_put(spcom_dev->spss_rproc);
+	kfree(dev);
+	spcom_dev = NULL;
+
+	return ret;
 }
 
 static const struct of_device_id spcom_match_table[] = {

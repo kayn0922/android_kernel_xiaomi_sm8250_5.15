@@ -248,6 +248,19 @@ void qcom_remove_glink_subdev(struct rproc *rproc, struct qcom_rproc_glink *glin
 }
 EXPORT_SYMBOL_GPL(qcom_remove_glink_subdev);
 
+#define QMP_MSG_LEN	64
+
+int qcom_rproc_toggle_load_state(struct qmp *qmp, const char *name, bool enable)
+{
+	char buf[QMP_MSG_LEN] = {};
+
+	snprintf(buf, sizeof(buf),
+		 "{class: image, res: load_state, name: %s, val: %s}",
+		 name, enable ? "on" : "off");
+	return qmp_send(qmp, buf, sizeof(buf));
+}
+EXPORT_SYMBOL_GPL(qcom_rproc_toggle_load_state);
+
 /**
  * qcom_register_dump_segments() - register segments for coredump
  * @rproc:	remoteproc handle

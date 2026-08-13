@@ -4,6 +4,7 @@
 
 #include <linux/remoteproc.h>
 #include "remoteproc_internal.h"
+#include <linux/soc/qcom/qcom_aoss.h>
 #include <linux/soc/qcom/qmi.h>
 
 struct qcom_sysmon;
@@ -28,10 +29,18 @@ struct qcom_rproc_subdev {
 
 struct qcom_ssr_subsystem;
 
+struct reg_info {
+	struct regulator *reg;
+	int uV;
+	int uA;
+};
+
 struct qcom_rproc_ssr {
 	struct rproc_subdev subdev;
 	struct qcom_ssr_subsystem *info;
 };
+
+int qcom_rproc_toggle_load_state(struct qmp *qmp, const char *name, bool enable);
 
 void qcom_minidump(struct rproc *rproc, unsigned int minidump_id);
 

@@ -256,10 +256,12 @@ config QCOM_GLINK
 	  SMEM/SPSS sub-channels. Required for the Secure Processor link
 	  that keymaster 4.0 (spcom) waits on.
 
-config QCOM_SPSS_LOADER
-	bool "Qualcomm SPSS firmware loader"
-	depends on QCOM_SCM
+config MSM_SPSS_UTILS
+	depends on QCOM_SPSS
+	tristate "Secure Processor Utilities"
 	help
-	  Loads the Secure Processor apps firmware (spss2p, from the modem
-	  partition) and starts it via the PAS SCM interface. Required for
-	  keymaster 4.0 HAL (SP link via spcom/glink).
+	  spss-utils driver selects Secure Processor firmware file name.
+	  The firmware file name for dev, test or production is selected
+	  based on two fuses. The saved fw/apps CMACs are accepted from
+	  user space (spdaemon) via ioctl and written to the IAR buffer;
+	  SP lifecycle events are surfaced through ioctl/sysfs.

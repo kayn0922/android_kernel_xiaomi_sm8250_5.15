@@ -243,6 +243,23 @@ config QCOM_SYSMON
 	  Say y here if your system runs firmware on any other subsystems, e.g.
 	  modem or DSP.
 
+config QCOM_SPSS
+	tristate "QTI Secure Subsystem Peripheral loading support"
+	depends on OF && ARCH_QCOM
+	depends on QCOM_SMEM
+	depends on RPMSG_QCOM_GLINK_SMEM || RPMSG_QCOM_GLINK_SMEM=n
+	depends on QCOM_SYSMON || QCOM_SYSMON=n
+	select MFD_SYSCON
+	select QCOM_MDT_LOADER
+	select QCOM_Q6V5_COMMON
+	select QCOM_RPROC_COMMON
+	select QCOM_SCM
+	help
+	  Say y here to support the TrustZone based Peripheral Image
+	  Loader for the Qualcomm Technologies, Inc. Secure Subsystem
+	  remote processor. This also supports remote processors that
+	  are booted before kernel comes up.
+
 config QCOM_WCNSS_PIL
 	tristate "Qualcomm WCNSS Peripheral Image Loader"
 	depends on OF && ARCH_QCOM
