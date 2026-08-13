@@ -5476,6 +5476,8 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 		goto end;
 	}
 
+	DSI_INFO("DBG-DSI: probe enter %s\n", dev_name(&pdev->dev));
+
 	display = devm_kzalloc(&pdev->dev, sizeof(*display), GFP_KERNEL);
 	if (!display) {
 		rc = -ENOMEM;
@@ -5554,6 +5556,8 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 
 	return 0;
 end:
+	DSI_INFO("DBG-DSI: probe exit %s rc=%d\n",
+		 pdev ? dev_name(&pdev->dev) : "?", rc);
 	if (display)
 		devm_kfree(&pdev->dev, display);
 

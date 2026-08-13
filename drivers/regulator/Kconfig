@@ -1413,6 +1413,20 @@ config REGULATOR_WM8994
 	  This driver provides support for the voltage regulators on the
 	  WM8994 CODEC.
 
+config REGULATOR_REFGEN
+	tristate "Qualcomm refgen regulator"
+	depends on OF
+	help
+	  Supports the refgen regulator found on some Qualcomm chipsets.
+	  (5.15 port: copied from 4.19 for the umi dsi_ctrl refgen supply)
+
+config REGULATOR_QPNP_LCDB
+	tristate "Qualcomm LCDB regulator"
+	depends on SPMI || COMPILE_TEST
+	help
+	  Supports the LCDB boost regulator found on pm8150l.
+	  (5.15 port: copied from 4.19 for the umi panel lab/ibb)
+
 config REGULATOR_QCOM_LABIBB
 	tristate "QCOM LAB/IBB regulator support"
 	depends on SPMI || COMPILE_TEST

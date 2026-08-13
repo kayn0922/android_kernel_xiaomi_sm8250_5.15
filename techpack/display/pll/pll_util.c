@@ -333,8 +333,6 @@ static int mdss_pll_util_parse_dt_dfps(struct platform_device *pdev,
 	memcpy_fromio(pll_res->dfps, area->addr, sizeof(struct dfps_info));
 
 addr_err:
-	if (virt_add)
-		unmap_kernel_range(virt_add, (unsigned long) size);
 ioremap_err:
 	if (area)
 		vfree(area->addr);
@@ -346,7 +344,9 @@ pnode_err:
 	if (pnode)
 		of_node_put(pnode);
 
-	dma_release_declared_memory(&pdev->dev);
+	/* 5.15 port: dma_release_declared_memory removed upstream; the
+	 * matching dma_declare_coherent_memory was already dropped from
+	 * this port, so there is nothing to release. */
 	return rc;
 }
 

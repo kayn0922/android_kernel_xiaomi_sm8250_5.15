@@ -179,8 +179,11 @@ static int dsi_phy_supplies_init(struct platform_device *pdev,
 	regs = &phy->pwr_info.digital;
 	for (i = 0; i < regs->count; i++) {
 		vreg = devm_regulator_get(&pdev->dev, regs->vregs[i].vreg_name);
-		rc = PTR_ERR(vreg);
-		if (rc) {
+		/* PORT-FIX(2026-08-13): 原代码 rc = PTR_ERR(vreg) 把成功
+		 * 返回的 dummy regulator(非 ERR_PTR)当错误 —— PTR_ERR 抽出
+		 * 垃圾非零值 → "failed to get gdsc" 假失败。改 IS_ERR。 */
+		if (IS_ERR(vreg)) {
+			rc = PTR_ERR(vreg);
 			DSI_PHY_ERR(phy, "failed to get %s regulator\n",
 			       regs->vregs[i].vreg_name);
 			goto error_host_pwr;
@@ -191,8 +194,8 @@ static int dsi_phy_supplies_init(struct platform_device *pdev,
 	regs = &phy->pwr_info.phy_pwr;
 	for (i = 0; i < regs->count; i++) {
 		vreg = devm_regulator_get(&pdev->dev, regs->vregs[i].vreg_name);
-		rc = PTR_ERR(vreg);
-		if (rc) {
+		if (IS_ERR(vreg)) {
+			rc = PTR_ERR(vreg);
 			DSI_PHY_ERR(phy, "failed to get %s regulator\n",
 			       regs->vregs[i].vreg_name);
 			for (--i; i >= 0; i--)

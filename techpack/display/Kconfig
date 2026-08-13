@@ -22,6 +22,20 @@ config DRM_SDE_RSC
 	depends on DRM_MSM_SDE
 	default y
 
+config QCOM_MDSS_DP_PLL
+	bool "MDSS DP PLL driver (5.15 port, 4.19 parity)"
+	depends on DRM_MSM_SDE
+	help
+	  Builds the DP PLL objects (dp_pll_7nm/10nm/14nm) referenced by
+	  pll_drv.c's mdss_pll_clock_register.
+
+config QCOM_MDSS_PLL
+	bool "MDSS DSI PLL driver (5.15 port, 4.19 parity)"
+	depends on DRM_MSM_SDE
+	help
+	  Builds techpack/display/pll (dsi_pll_7nm etc). The dsi_display
+	  qcom,dsi-select-clocks consumers defer forever without it.
+
 config DSI_PARSER
 	bool "DSI panel parameter parser"
 	depends on DRM_MSM_DSI
