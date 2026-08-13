@@ -727,6 +727,10 @@ int fscrypt_ioctl_add_key(struct file *filp, void __user *_uarg)
 
 	memset(&secret, 0, sizeof(secret));
 
+	/* 5.15 port debug: trace FBE key installs (wrapped-key bringup) */
+	pr_info("KDBG-FSCRYPT: add_key raw_size=%u flags=0x%x spec_type=%u key_id=%u\n",
+		arg.raw_size, arg.__flags, arg.key_spec.type, arg.key_id);
+
 	if (arg.__flags) {
 		if (arg.__flags & ~__FSCRYPT_ADD_KEY_FLAG_HW_WRAPPED)
 			return -EINVAL;

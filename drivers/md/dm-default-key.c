@@ -9,6 +9,13 @@
 
 #define DM_MSG_PREFIX		"default-key"
 
+/* 5.15 port (from upstream GKI): wrapped (HW-wrapped) keys are blobs
+ * much larger than a raw key; the akita baseline capped the table key
+ * at BLK_CRYPTO_MAX_ANY_KEY_SIZE (64) which rejects them.  Qualcomm
+ * keymaster storage keys are exported as ~430-460 byte blobs, so this
+ * must match BLK_CRYPTO_MAX_HW_WRAPPED_KEY_SIZE. */
+#define DM_DEFAULT_KEY_MAX_WRAPPED_KEY_SIZE 512
+
 static const struct dm_default_key_cipher {
 	const char *name;
 	enum blk_crypto_mode_num mode_num;
@@ -142,7 +149,7 @@ static int default_key_ctr(struct dm_target *ti, unsigned int argc, char **argv)
 {
 	struct default_key_c *dkc;
 	const struct dm_default_key_cipher *cipher;
-	u8 raw_key[BLK_CRYPTO_MAX_ANY_KEY_SIZE];
+	u8 raw_key[DM_DEFAULT_KEY_MAX_WRAPPED_KEY_SIZE];
 	unsigned int raw_key_size;
 	unsigned int dun_bytes;
 	unsigned long long tmpll;
@@ -178,7 +185,7 @@ static int default_key_ctr(struct dm_target *ti, unsigned int argc, char **argv)
 
 	/* <key> */
 	raw_key_size = strlen(argv[1]);
-	if (raw_key_size > 2 * BLK_CRYPTO_MAX_ANY_KEY_SIZE ||
+	if (raw_key_size > 2 * DM_DEFAULT_KEY_MAX_WRAPPED_KEY_SIZE ||
 	    raw_key_size % 2) {
 		ti->error = "Invalid keysize";
 		err = -EINVAL;
@@ -233,11 +240,25 @@ static int default_key_ctr(struct dm_target *ti, unsigned int argc, char **argv)
 		       (dkc->sector_bits - SECTOR_SHIFT);
 	dun_bytes = DIV_ROUND_UP(fls64(dkc->max_dun), 8);
 
+	/* 5.15 port: Qualcomm keymaster exports storage keys as ~441-byte
+	 * wrapped blobs and some vold flows send them without the
+	 * wrappedkey_v0 marker. Treat oversized keys as HW-wrapped. */
+	if (raw_key_size > cipher->key_size &&
+	    dkc->key_type == BLK_CRYPTO_KEY_TYPE_STANDARD) {
+		pr_info("dm-default-key: oversized key (%u bytes), "
+			"treating as HW-wrapped\n", raw_key_size);
+		dkc->key_type = BLK_CRYPTO_KEY_TYPE_HW_WRAPPED;
+	}
+
 	err = blk_crypto_init_key(&dkc->key, raw_key, raw_key_size,
 				  dkc->key_type, cipher->mode_num,
 				  dun_bytes, dkc->sector_size);
 	if (err) {
 		ti->error = "Error initializing blk-crypto key";
+		pr_info("dm-default-key: init_key failed: key_type=%d "
+			"raw_key_size=%u dun_bytes=%u sector_size=%u err=%d\n",
+			dkc->key_type, raw_key_size, dun_bytes,
+			dkc->sector_size, err);
 		goto bad;
 	}
 

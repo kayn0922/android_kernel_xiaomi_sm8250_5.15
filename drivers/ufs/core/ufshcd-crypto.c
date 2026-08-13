@@ -24,7 +24,8 @@ static const struct ufs_crypto_alg_entry {
 };
 
 static int ufshcd_program_key(struct ufs_hba *hba,
-			      const union ufs_crypto_cfg_entry *cfg, int slot)
+			      const union ufs_crypto_cfg_entry *cfg,
+			      const struct blk_crypto_key *key, int slot)
 {
 	int i;
 	u32 slot_offset = hba->crypto_cfg_register + slot * sizeof(*cfg);
@@ -33,7 +34,7 @@ static int ufshcd_program_key(struct ufs_hba *hba,
 	ufshcd_hold(hba, false);
 
 	if (hba->vops && hba->vops->program_key) {
-		err = hba->vops->program_key(hba, cfg, slot);
+		err = hba->vops->program_key(hba, cfg, key, slot);
 		goto out;
 	}
 
@@ -86,6 +87,18 @@ static int ufshcd_crypto_keyslot_program(struct blk_crypto_profile *profile,
 	cfg.crypto_cap_idx = cap_idx;
 	cfg.config_enable = UFS_CRYPTO_CONFIGURATION_ENABLE;
 
+	/*
+	 * Hardware-wrapped keys can be much larger than the cfg entry's
+	 * crypto_key field; they must be passed through to the vendor
+	 * driver via @key instead (e.g. Qualcomm ICE programs them via TZ).
+	 */
+	if (key->crypto_cfg.key_type == BLK_CRYPTO_KEY_TYPE_HW_WRAPPED) {
+		err = -EOPNOTSUPP;
+		if (hba->vops && hba->vops->program_key)
+			err = ufshcd_program_key(hba, &cfg, key, slot);
+		goto out;
+	}
+
 	if (ccap_array[cap_idx].algorithm_id == UFS_CRYPTO_ALG_AES_XTS) {
 		/* In XTS mode, the blk_crypto_key's size is already doubled */
 		memcpy(cfg.crypto_key, key->raw, key->size/2);
@@ -95,8 +108,9 @@ static int ufshcd_crypto_keyslot_program(struct blk_crypto_profile *profile,
 		memcpy(cfg.crypto_key, key->raw, key->size);
 	}
 
-	err = ufshcd_program_key(hba, &cfg, slot);
+	err = ufshcd_program_key(hba, &cfg, key, slot);
 
+out:
 	memzero_explicit(&cfg, sizeof(cfg));
 	return err;
 }
@@ -109,7 +123,7 @@ static int ufshcd_clear_keyslot(struct ufs_hba *hba, int slot)
 	 */
 	union ufs_crypto_cfg_entry cfg = {};
 
-	return ufshcd_program_key(hba, &cfg, slot);
+	return ufshcd_program_key(hba, &cfg, NULL, slot);
 }
 
 static int ufshcd_crypto_keyslot_evict(struct blk_crypto_profile *profile,
@@ -120,6 +134,20 @@ static int ufshcd_crypto_keyslot_evict(struct blk_crypto_profile *profile,
 		container_of(profile, struct ufs_hba, crypto_profile);
 
 	return ufshcd_clear_keyslot(hba, slot);
+}
+
+static int ufshcd_crypto_derive_sw_secret(struct blk_crypto_profile *profile,
+					  const u8 *eph_key,
+					  size_t eph_key_size,
+					  u8 sw_secret[BLK_CRYPTO_SW_SECRET_SIZE])
+{
+	struct ufs_hba *hba =
+		container_of(profile, struct ufs_hba, crypto_profile);
+
+	if (!hba->vops || !hba->vops->derive_sw_secret)
+		return -EOPNOTSUPP;
+	return hba->vops->derive_sw_secret(hba, eph_key, eph_key_size,
+					   sw_secret);
 }
 
 bool ufshcd_crypto_enable(struct ufs_hba *hba)
@@ -145,6 +173,7 @@ bool ufshcd_crypto_enable(struct ufs_hba *hba)
 static const struct blk_crypto_ll_ops ufshcd_crypto_ops = {
 	.keyslot_program	= ufshcd_crypto_keyslot_program,
 	.keyslot_evict		= ufshcd_crypto_keyslot_evict,
+	.derive_sw_secret	= ufshcd_crypto_derive_sw_secret,
 };
 
 static enum blk_crypto_mode_num
@@ -210,6 +239,11 @@ int ufshcd_hba_init_crypto_capabilities(struct ufs_hba *hba)
 	/* UFS only supports 8 bytes for any DUN */
 	hba->crypto_profile.max_dun_bytes_supported = 8;
 	hba->crypto_profile.key_types_supported = BLK_CRYPTO_KEY_TYPE_STANDARD;
+	/* Wrapped keys are only supported if the vendor driver handles them */
+	if (hba->vops && hba->vops->derive_sw_secret &&
+	    hba->vops->program_key)
+		hba->crypto_profile.key_types_supported |=
+			BLK_CRYPTO_KEY_TYPE_HW_WRAPPED;
 	hba->crypto_profile.dev = hba->dev;
 
 	/*

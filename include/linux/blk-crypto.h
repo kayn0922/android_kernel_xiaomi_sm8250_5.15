@@ -43,14 +43,15 @@ enum blk_crypto_key_type {
  *
  * The maximum hardware-wrapped key size depends on the hardware's key wrapping
  * algorithm, which is a hardware implementation detail, so it isn't precisely
- * specified.  But currently 128 bytes is plenty in practice.  Implementations
- * are recommended to wrap a 32-byte key for the hardware KDF with AES-256-GCM,
- * which should result in a size closer to 64 bytes than 128.
+ * specified.  128 bytes is plenty for implementations that wrap a 32-byte key
+ * with AES-256-GCM (as recommended), but Qualcomm keymaster storage keys are
+ * exported as full ~430-460 byte keyblobs ("DKMK" format), so the limit must
+ * cover those as well.
  *
  * Both of these values can trivially be increased if ever needed.
  */
 #define BLK_CRYPTO_MAX_STANDARD_KEY_SIZE	64
-#define BLK_CRYPTO_MAX_HW_WRAPPED_KEY_SIZE	128
+#define BLK_CRYPTO_MAX_HW_WRAPPED_KEY_SIZE	512
 
 /* This should use max(), but max() doesn't work in a struct definition. */
 #define BLK_CRYPTO_MAX_ANY_KEY_SIZE \

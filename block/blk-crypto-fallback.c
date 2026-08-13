@@ -527,6 +527,15 @@ bool blk_crypto_fallback_bio_prep(struct bio **bio_ptr)
 
 int blk_crypto_fallback_evict_key(const struct blk_crypto_key *key)
 {
+	/* PORT-FIX: fallback profile is lazily created on first use; when
+	 * start_using_key failed (e.g. native ICE rejected the cfg and the
+	 * fallback transform was unavailable), the profile is NULL and there
+	 * is nothing to evict. Passing NULL to __blk_crypto_evict_key()
+	 * dereferences profile->num_slots at NULL+0x40 -> kernel panic in
+	 * dm-default-key's ctr error path. */
+	if (!blk_crypto_fallback_profile)
+		return 0;
+
 	return __blk_crypto_evict_key(blk_crypto_fallback_profile, key);
 }
 
