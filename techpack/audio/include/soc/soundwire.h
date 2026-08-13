@@ -1,4 +1,4 @@
-#define SOUNDWIRE_NAME_SIZE 20
+#define SOUNDWIRE_NAME_SIZE 32
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2015-2020, The Linux Foundation. All rights reserved.
@@ -352,4 +352,3 @@ extern int swr_device_wakeup_vote(struct swr_device *dev);
 extern int swr_device_wakeup_unvote(struct swr_device *dev);
 
 #endif /* _LINUX_SOUNDWIRE_H */
-#define SOUNDWIRE_NAME_SIZE 20

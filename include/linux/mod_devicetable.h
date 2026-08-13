@@ -535,6 +535,17 @@ struct spmi_device_id {
 	kernel_ulong_t driver_data;	/* Data private to the driver */
 };
 
+/* 5.15 port (2026-08-13, 4.19 对比): Qualcomm soundwire device id
+ * (present in 4.19 QCom mod_devicetable.h, missing in upstream 5.15) —
+ * needed by techpack/audio/soc/soundwire.c */
+#define SOUNDWIRE_NAME_SIZE	32
+#define SOUNDWIRE_MODULE_PREFIX "swr:"
+
+struct swr_device_id {
+	char name[SOUNDWIRE_NAME_SIZE];
+	kernel_ulong_t driver_data;	/* Data private to the driver */
+};
+
 /* dmi */
 enum dmi_field {
 	DMI_NONE,
