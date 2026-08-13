@@ -173,3 +173,8 @@ PORT_SAVE_*/
 ramoops_logs/
 *.dts.user_backup
 overlay_*_display_on.dts.bak
+
+# 设备日志(不纳入版本控制)
+/pmsg_*.log
+/console_*.log
+/err
