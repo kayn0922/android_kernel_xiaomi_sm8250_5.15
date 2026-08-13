@@ -8,6 +8,7 @@
 #include <linux/io.h>
 #include <linux/of.h>
 #include <linux/clk.h>
+#include <linux/clk-provider.h>
 #include <linux/irq.h>
 #include <linux/of_clk.h>
 #include <linux/module.h>
@@ -570,8 +571,11 @@ static int dwc3_qcom_clk_init(struct dwc3_qcom *qcom, int count)
 		}
 
 		qcom->clks[i] = clk;
+		dev_info(dev, "DBG-CLK: probe en [%d]=%s rate=%lu\n", i,
+			 __clk_get_name(clk), clk_get_rate(clk));
 	}
 
+	dev_info(dev, "DBG-CLK: clk_init done count=%d\n", qcom->num_clocks);
 	return 0;
 }
 
@@ -809,14 +813,16 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	 * (0xa600000-0xa6fffff),导致 dwc3 core(0xa60c100 起)的
 	 * devm_ioremap_resource 冲突 -EBUSY;改用 devm_ioremap(不占
 	 * resource tree) */
-	/* 4.19 DT 的 wrapper reg 是整个 core_base(0xa600000, 0x100000),
-	 * 而 QSCRATCH 寄存器在 0xa6f8800(SDM845_QSCRATCH_BASE_OFFSET)。
-	 * 5.15 的 DT 绑定 reg 就是 qscratch 区(0x400)。按资源大小判断:
-	 * 大块(>=0x1000)= 4.19 core_base → 加偏移对齐 qscratch。 */
-	if (resource_size(parent_res) > 0x1000)
-		parent_res->start += SDM845_QSCRATCH_BASE_OFFSET;
-	qcom->qscratch_base = devm_ioremap(dev, parent_res->start,
-					   resource_size(parent_res));
+	/* v21 修复:kona 的 QSCRATCH 是独立区块 @a6f8800 0x400
+	 * (4.19 kona.dtsi 的 qscratch@a6f8800),不是 wrapper 窗口起始。
+	 * 直接按 parent_res->start 当 qscratch 用会把 HS_PHY_CTRL 写进
+	 * 0xa600010 —— 无响应区域,写访问挂死总线(workqueue lockup,
+	 * CPU 卡死在 kworker 的 MMIO)。#245 时代试 0xf8800 挂死是因为
+	 * 6 路时钟尚未使能;现在 probe 已先开齐时钟,真 qscratch 可访问。*/
+	qcom->qscratch_base = devm_ioremap(dev,
+					   parent_res->start +
+					   SDM845_QSCRATCH_BASE_OFFSET,
+					   SDM845_QSCRATCH_SIZE);
 	if (!qcom->qscratch_base) {
 		ret = -ENOMEM;
 		goto free_urs;
@@ -861,19 +867,19 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	 * mode only (ADB/MTP); dwc3 core already forced dr_mode=gadget. */
 	qcom->mode = USB_DR_MODE_PERIPHERAL;
 
-	/* 5.15 port fix (#245): the QSCRATCH register access in
-	 * vbus_override_enable() hangs the bus (USB clocks/GDSC not
-	 * enabled on this port) and extcon registration walks DT under
-	 * devtree_lock (same wedge as #241). Both are glue-layer only —
-	 * dwc3 core + UDC (ADB/MTP) work without them. */
-	ret = 0;
-	dev_info(dev, "DBG-DWC3: vbus+extcon skipped\n");
-
 	device_init_wakeup(&pdev->dev, 1);
 	qcom->is_suspended = false;
 	pm_runtime_set_active(dev);
 	pm_runtime_enable(dev);
 	pm_runtime_forbid(dev);
+
+	/* v22 修复:probe 期 vbus override 跳过 —— QSCRATCH 区域
+	 * (无论 wrapper 起始还是 +0xf8800)在 5.15 上访问即挂死总线
+	 * (CPU 卡在 MMIO,workqueue lockup;#245/#38/v21 三连实测)。
+	 * 6 路时钟+PHY 供电就绪也无法访问,疑似区域被更深层
+	 * gating 或固件占用。sessvld 缺席导致 D+ 不上拉的副作用
+	 * 留待后续通过 vbus notifier/用户态 devmem 路径再试。 */
+	dev_info(dev, "DBG-DWC3: vbus override SKIPPED (qscratch bus hang)\n");
 
 	return 0;
 
@@ -1017,6 +1023,29 @@ static const struct acpi_device_id dwc3_qcom_acpi_match[] = {
 };
 MODULE_DEVICE_TABLE(acpi, dwc3_qcom_acpi_match);
 #endif
+
+void dwc3_qcom_dbg_dump_clocks(struct device *dev)
+{
+	struct dwc3_qcom *qcom = dev_get_drvdata(dev);
+	int i;
+
+	dev_info(dev, "DBG-CLK: dump dev=%s qcom=%p\n", dev_name(dev), qcom);
+	if (!qcom || !qcom->clks)
+		return;
+	if (qcom->qscratch_base)
+		dev_info(dev, "DBG-QSCRATCH: GEN_CFG=0x%08x HS_PHY_CTRL=0x%08x SS_PHY_CTRL=0x%08x\n",
+			 readl(qcom->qscratch_base + QSCRATCH_GENERAL_CFG),
+			 readl(qcom->qscratch_base + QSCRATCH_HS_PHY_CTRL),
+			 readl(qcom->qscratch_base + QSCRATCH_SS_PHY_CTRL));
+	for (i = 0; i < qcom->num_clocks; i++) {
+		struct clk_hw *hw = __clk_get_hw(qcom->clks[i]);
+
+		dev_info(dev, "DBG-CLK[%d]=%s en=%d rate=%lu\n", i,
+			 hw ? clk_hw_get_name(hw) : "?",
+			 hw ? clk_hw_is_enabled(hw) : -1,
+			 hw ? clk_hw_get_rate(hw) : 0);
+	}
+}
 
 static struct platform_driver dwc3_qcom_driver = {
 	.probe		= dwc3_qcom_probe,

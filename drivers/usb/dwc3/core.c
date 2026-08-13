@@ -575,6 +575,26 @@ static int dwc3_core_ulpi_init(struct dwc3 *dwc)
 
 	intf = DWC3_GHWPARAMS3_HSPHY_IFC(dwc->hwparams.hwparams3);
 
+	dev_info(dwc->dev, "DBG-DWC3-CORE: ulpi check intf=%d hsphy_if=%s\n",
+		 intf, dwc->hsphy_interface ? dwc->hsphy_interface : "(null)");
+
+	/*
+	 * PORT-FIX: QCom dwc3 reports an ULPI-only HS PHY interface in
+	 * hwparams3, but the board wires a UTMI femto PHY described via the
+	 * generic PHY framework (phys/phy-names). Probing the dead ULPI bus
+	 * times out in ulpi_read_id() and the converted -EPROBE_DEFER then
+	 * loops forever. Skip ULPI registration when a generic PHY is given
+	 * and "ulpi" was not explicitly requested.
+	 */
+	if (intf == DWC3_GHWPARAMS3_HSPHY_IFC_ULPI &&
+	    dwc->dev->of_node &&
+	    of_property_present(dwc->dev->of_node, "phys") &&
+	    !(dwc->hsphy_interface &&
+	      !strncmp(dwc->hsphy_interface, "ulpi", 4))) {
+		dev_info(dwc->dev, "DBG-DWC3-CORE: skip ULPI init (generic PHY present)\n");
+		return 0;
+	}
+
 	if (intf == DWC3_GHWPARAMS3_HSPHY_IFC_ULPI ||
 	    (intf == DWC3_GHWPARAMS3_HSPHY_IFC_UTMI_ULPI &&
 	     dwc->hsphy_interface &&
@@ -1014,26 +1034,33 @@ static int dwc3_core_init(struct dwc3 *dwc)
 
 	if (!dwc->phys_ready) {
 		ret = dwc3_core_get_phy(dwc);
-		if (ret)
+		if (ret) {
+			dev_info(dwc->dev, "DBG-DWC3-CORE: get_phy ret=%d\n", ret);
 			goto err0a;
+		}
 		dwc->phys_ready = true;
 	}
 
 	usb_phy_init(dwc->usb2_phy);
 	usb_phy_init(dwc->usb3_phy);
 	ret = phy_init(dwc->usb2_generic_phy);
-	if (ret < 0)
+	if (ret < 0) {
+		dev_info(dwc->dev, "DBG-DWC3-CORE: phy_init usb2 ret=%d\n", ret);
 		goto err0a;
+	}
 
 	ret = phy_init(dwc->usb3_generic_phy);
 	if (ret < 0) {
+		dev_info(dwc->dev, "DBG-DWC3-CORE: phy_init usb3 ret=%d\n", ret);
 		phy_exit(dwc->usb2_generic_phy);
 		goto err0a;
 	}
 
 	ret = dwc3_core_soft_reset(dwc);
-	if (ret)
+	if (ret) {
+		dev_info(dwc->dev, "DBG-DWC3-CORE: soft_reset ret=%d\n", ret);
 		goto err1;
+	}
 
 	if (hw_mode == DWC3_GHWPARAMS0_MODE_DRD &&
 	    !DWC3_VER_IS_WITHIN(DWC3, ANY, 194A)) {
@@ -1054,8 +1081,10 @@ static int dwc3_core_init(struct dwc3 *dwc)
 	dwc3_core_num_eps(dwc);
 
 	ret = dwc3_setup_scratch_buffers(dwc);
-	if (ret)
+	if (ret) {
+		dev_info(dwc->dev, "DBG-DWC3-CORE: scratch ret=%d\n", ret);
 		goto err1;
+	}
 
 	/* Set power down scale of suspend_clk */
 	dwc3_set_power_down_clk_scale(dwc);
@@ -1068,12 +1097,16 @@ static int dwc3_core_init(struct dwc3 *dwc)
 	usb_phy_set_suspend(dwc->usb2_phy, 0);
 	usb_phy_set_suspend(dwc->usb3_phy, 0);
 	ret = phy_power_on(dwc->usb2_generic_phy);
-	if (ret < 0)
+	if (ret < 0) {
+		dev_info(dwc->dev, "DBG-DWC3-CORE: power_on usb2 ret=%d\n", ret);
 		goto err2;
+	}
 
 	ret = phy_power_on(dwc->usb3_generic_phy);
-	if (ret < 0)
+	if (ret < 0) {
+		dev_info(dwc->dev, "DBG-DWC3-CORE: power_on usb3 ret=%d\n", ret);
 		goto err3;
+	}
 
 	ret = dwc3_event_buffers_setup(dwc);
 	if (ret) {
@@ -1211,10 +1244,19 @@ static int dwc3_core_get_phy(struct dwc3 *dwc)
 	struct device_node	*node = dev->of_node;
 	int ret;
 
-	if (node) {
+	/*
+	 * PORT-FIX: the frozen dtbo wires BOTH the legacy usb-phy property
+	 * (<hsphy usb_nop_phy>) and the generic phys property to the femto
+	 * PHY. The femto driver only registers a generic PHY, so the legacy
+	 * usb_phy list never gets an entry for the hsphy node and
+	 * devm_usb_get_phy_by_phandle() keeps returning -EPROBE_DEFER,
+	 * looping dwc3 probe forever. When generic PHYs are described,
+	 * prefer them and skip the legacy lookup.
+	 */
+	if (node && !of_property_present(node, "phys")) {
 		dwc->usb2_phy = devm_usb_get_phy_by_phandle(dev, "usb-phy", 0);
 		dwc->usb3_phy = devm_usb_get_phy_by_phandle(dev, "usb-phy", 1);
-	} else {
+	} else if (!node) {
 		dwc->usb2_phy = devm_usb_get_phy(dev, USB_PHY_TYPE_USB2);
 		dwc->usb3_phy = devm_usb_get_phy(dev, USB_PHY_TYPE_USB3);
 	}
@@ -1243,6 +1285,7 @@ static int dwc3_core_get_phy(struct dwc3 *dwc)
 		if (ret == -ENOSYS || ret == -ENODEV) {
 			dwc->usb2_generic_phy = NULL;
 		} else {
+			dev_info(dev, "DBG-DWC3-PHY: usb2-phy ret=%d\n", ret);
 			return dev_err_probe(dev, ret, "no usb2 phy configured\n");
 		}
 	}
@@ -1253,6 +1296,7 @@ static int dwc3_core_get_phy(struct dwc3 *dwc)
 		if (ret == -ENOSYS || ret == -ENODEV) {
 			dwc->usb3_generic_phy = NULL;
 		} else {
+			dev_info(dev, "DBG-DWC3-PHY: usb3-phy ret=%d\n", ret);
 			return dev_err_probe(dev, ret, "no usb3 phy configured\n");
 		}
 	}
@@ -1602,6 +1646,8 @@ static int dwc3_probe(struct platform_device *pdev)
 	if (!dwc)
 		return -ENOMEM;
 
+	dev_info(dev, "DBG-DWC3-CORE: probe enter\n");
+
 	dwc->dev = dev;
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
@@ -1649,8 +1695,10 @@ static int dwc3_probe(struct platform_device *pdev)
 
 	if (dev->of_node) {
 		ret = devm_clk_bulk_get_all(dev, &dwc->clks);
-		if (ret == -EPROBE_DEFER)
+		if (ret == -EPROBE_DEFER) {
+			dev_info(dev, "DBG-DWC3-CORE: clk_bulk_get deferred\n");
 			return ret;
+		}
 		/*
 		 * Clocks are optional, but new DT platforms should support all
 		 * clocks as required by the DT-binding.
@@ -1715,6 +1763,7 @@ static int dwc3_probe(struct platform_device *pdev)
 	ret = dwc3_core_init(dwc);
 	if (ret) {
 		dev_err_probe(dev, ret, "failed to initialize core\n");
+		dev_info(dev, "DBG-DWC3-CORE: core_init ret=%d\n", ret);
 		goto err4;
 	}
 
@@ -1722,8 +1771,10 @@ static int dwc3_probe(struct platform_device *pdev)
 	dwc3_debugfs_init(dwc);
 
 	ret = dwc3_core_init_mode(dwc);
-	if (ret)
+	if (ret) {
+		dev_info(dev, "DBG-DWC3-CORE: core_init_mode failed %d\n", ret);
 		goto err5;
+	}
 
 	pm_runtime_put(dev);
 

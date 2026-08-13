@@ -1639,3 +1639,5 @@ static inline void dwc3_ulpi_exit(struct dwc3 *dwc)
 #endif
 
 #endif /* __DRIVERS_USB_DWC3_CORE_H */
+
+void dwc3_qcom_dbg_dump_clocks(struct device *dev);
