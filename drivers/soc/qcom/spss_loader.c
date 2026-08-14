@@ -100,11 +100,23 @@ static void spss_load_work_fn(struct work_struct *work)
 			u32 code_size = readl_relaxed(cs);
 
 			iounmap(cs);
-			if (code_size) {
-				pr_info("spss: SP already running "
-					"(code_size=0x%x), skip PAS load\n",
-					code_size);
-				return;
+			/* PORT-FIX(2026-08-14): code_size stays 0 in the
+			 * UEFI-loaded flow even when the SP is up; check the
+			 * SP-published SMEM address register instead — a
+			 * PAS reload of a running SP corrupts its state. */
+			{
+				void __iomem *addr_reg = ioremap(0x1885008, 0x10);
+				u32 sp_addr = addr_reg ? readl_relaxed(addr_reg) : 0;
+
+				if (addr_reg)
+					iounmap(addr_reg);
+				if (code_size || sp_addr) {
+					pr_info("spss: SP already running "
+						"(code_size=0x%x spss_addr=0x%x), "
+						"skip PAS load\n",
+						code_size, sp_addr);
+					return;
+				}
 			}
 		}
 	}

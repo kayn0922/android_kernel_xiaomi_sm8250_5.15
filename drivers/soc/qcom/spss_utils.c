@@ -1299,20 +1299,26 @@ static int spss_probe(struct platform_device *pdev)
 	}
 
 	prop = of_find_property(np, "qcom,rproc-handle", NULL);
-	if (!prop)
-		return -EINVAL;
+	/* PORT-FIX(2026-08-14): the frozen 4.19 DT has no qcom,rproc-handle
+	 * on the spss_utils node (4.19-era layout); probing would fail -22
+	 * and userspace never gets /dev/spss_utils. The firmware name for
+	 * prod is spss2p anyway — treat the handle as optional and keep
+	 * going (chardev/sysfs/SSR notifier below still work). */
+	if (prop) {
+		rproc = rproc_get_by_phandle(be32_to_cpup(prop->value));
+		if (!rproc)
+			return -EPROBE_DEFER;
 
-	rproc = rproc_get_by_phandle(be32_to_cpup(prop->value));
-	if (!rproc)
-		return -EPROBE_DEFER;
-
-	ret = qcom_spss_set_fw_name(rproc, firmware_name);
-	if (ret < 0) {
-		if (ret != -EINVAL)
-			pr_err("fail to set firmware name for remoteproc (%d)\n", ret);
-		return -EPROBE_DEFER;
+		ret = qcom_spss_set_fw_name(rproc, firmware_name);
+		if (ret < 0) {
+			if (ret != -EINVAL)
+				pr_err("fail to set firmware name for remoteproc (%d)\n", ret);
+			return -EPROBE_DEFER;
+		}
+		rproc_put(rproc);
+	} else {
+		pr_warn("PORT-FIX: qcom,rproc-handle absent, continuing without it\n");
 	}
-	rproc_put(rproc);
 
 	spss_utils_dev = kzalloc(sizeof(*spss_utils_dev), GFP_KERNEL);
 	if (spss_utils_dev == NULL)
@@ -1393,30 +1399,33 @@ static struct platform_driver spss_driver = {
 /*==========================================================================*/
 /*		Driver Init/Exit					*/
 /*==========================================================================*/
-static int __init spss_init(void)
+/* DBG (5.15 port): unconditional SP state probe — did UEFI/XBL load
+ * the SP firmware? code-size reg (0x1881008), SP2SOC irq status
+ * (0x188101c), rmb_err (0x188103c), rmb_gpm (0x1881030) and the CMAC
+ * buffer at 0x8e0f0000. Read once EARLY (before driver probes could
+ * touch the registers) and once at late_initcall for comparison. */
+static void spss_dbg_probe(const char *when)
 {
-	int ret = 0;
-
-	/* DBG (5.15 port): unconditional SP state probe — did UEFI/XBL
-	 * load the SP firmware? code-size reg (0x1881008), SP2SOC irq
-	 * status (0x188101c), rmb_err (0x188103c), rmb_gpm (0x1881030)
-	 * and the CMAC buffer at 0x8e0f0000. */
 	{
 		void __iomem *cs = ioremap(0x1881008, 0x10);
 		void __iomem *is = ioremap(0x188101c, 0x10);
 		void __iomem *er = ioremap(0x188103c, 0x10);
 		void __iomem *gm = ioremap(0x1881030, 0x10);
+		void __iomem *sa = ioremap(0x1885008, 0x10);
 
-		pr_info("DBG-SP-PROBE: code_size=%08x irq_status=%08x "
-			"rmb_err=%08x rmb_gpm=%08x\n",
+		pr_info("DBG-SP-PROBE[%s]: code_size=%08x irq_status=%08x "
+			"rmb_err=%08x rmb_gpm=%08x spss_addr=%08x\n",
+			when,
 			cs ? readl_relaxed(cs) : 0,
 			is ? readl_relaxed(is) : 0,
 			er ? readl_relaxed(er) : 0,
-			gm ? readl_relaxed(gm) : 0);
+			gm ? readl_relaxed(gm) : 0,
+			sa ? readl_relaxed(sa) : 0);
 		if (cs) iounmap(cs);
 		if (is) iounmap(is);
 		if (er) iounmap(er);
 		if (gm) iounmap(gm);
+		if (sa) iounmap(sa);
 	}
 	{
 		static const u32 cm_offs[4] = {0x0, 0x10, 0x20, 0x40};
@@ -1425,16 +1434,99 @@ static int __init spss_init(void)
 
 		for (ci = 0; ci < 4; ci++) {
 			void __iomem *cm = ioremap(0x8e0f0000 + cm_offs[ci],
-						   0x1000);
+							0x10);
 
 			cmv[ci] = cm ? readl_relaxed(cm) : 0xdeadbeef;
 			if (cm)
 				iounmap(cm);
 		}
-		pr_info("DBG-SP-PROBE: cmac@8e0f0000: +0x0=%08x +0x10=%08x "
+		pr_info("DBG-SP-PROBE[%s]: cmac@8e0f0000: +0x0=%08x +0x10=%08x "
 			"+0x20=%08x +0x40=%08x\n",
-			cmv[0], cmv[1], cmv[2], cmv[3]);
+			when, cmv[0], cmv[1], cmv[2], cmv[3]);
+
+		/* chain-capture into reserved scratch (mailbox_region):
+		 * survive boots that hang before pmsg console registration;
+		 * the next boot prints it back as DBG-SP-PREV. */
+		{
+			void __iomem *scr = ioremap(0xffc00000, 0x20);
+
+			if (scr) {
+				writel_relaxed(0xDB6DB6DB, scr + 0x00);
+				writel_relaxed(cmv[0], scr + 0x04);
+				writel_relaxed(cmv[1], scr + 0x08);
+				writel_relaxed(cmv[2], scr + 0x0c);
+				writel_relaxed(cmv[3], scr + 0x10);
+				iounmap(scr);
+			}
+		}
 	}
+	{
+		/* firmware presence: main image ELF header at 0x8e000000 and
+		 * the 3 embedded SPU app ELFs at +0x60000/+0x80000/+0xb0000
+		 * (plaintext ELF magics even though code is encrypted). */
+		static const u32 fw_offs[4] = {0x0, 0x60000, 0x80000, 0xb0000};
+		u32 fwv[4];
+		int ci;
+
+		for (ci = 0; ci < 4; ci++) {
+			void __iomem *fw = ioremap(0x8e000000 + fw_offs[ci],
+							0x10);
+
+			fwv[ci] = fw ? readl_relaxed(fw) : 0xdeadbeef;
+			if (fw)
+				iounmap(fw);
+		}
+		pr_info("DBG-SP-PROBE[%s]: fw@8e000000: main=%08x app1=%08x "
+			"app2=%08x app3=%08x (ELF=464c457f)\n",
+			when, fwv[0], fwv[1], fwv[2], fwv[3]);
+	}
+}
+
+static int __init spss_early_probe(void)
+{
+	/* report the previous boot's early snapshot (scratch survives
+	 * warm reboots; written by spss_dbg_probe below) */
+	{
+		void __iomem *scr = ioremap(0xffc00000, 0x20);
+
+		if (scr) {
+			u32 magic = readl_relaxed(scr + 0x00);
+
+			if (magic == 0xDB6DB6DB)
+				pr_info("DBG-SP-PREV: last-boot cmac +0x0=%08x "
+					"+0x10=%08x +0x20=%08x +0x40=%08x\n",
+					readl_relaxed(scr + 0x04),
+					readl_relaxed(scr + 0x08),
+					readl_relaxed(scr + 0x0c),
+					readl_relaxed(scr + 0x10));
+			iounmap(scr);
+		}
+	}
+
+	spss_dbg_probe("early");
+	return 0;
+}
+early_initcall(spss_early_probe);
+
+/* DBG: post-attach state read at +10s — did the SP respond to the
+ * SSR AFTER_POWERUP chain (rproc attach happens ~5.9s)? */
+static void spss_late10_work_fn(struct work_struct *work)
+{
+	spss_dbg_probe("t+10s");
+}
+static DECLARE_DELAYED_WORK(spss_late10_work, spss_late10_work_fn);
+static int __init spss_late10_arm(void)
+{
+	schedule_delayed_work(&spss_late10_work, msecs_to_jiffies(10000));
+	return 0;
+}
+late_initcall_sync(spss_late10_arm);
+
+static int __init spss_init(void)
+{
+	int ret = 0;
+
+	spss_dbg_probe("late");
 
 	ret = platform_driver_register(&spss_driver);
 	if (ret)

@@ -3180,10 +3180,22 @@ static int __qseecom_unload_app(struct qseecom_dev_handle *data,
 
 		if (!spss_code_size_reg)
 			spss_code_size_reg = ioremap(0x1881008, 0x10);
-		if (spss_code_size_reg && !readl_relaxed(spss_code_size_reg)) {
-			pr_warn("KDBG-SP-GUARD: SP down, skip shutdown app %d\n",
-				app_id);
-			return -ENODEV;
+		/* PORT-FIX(2026-08-14): code-size (0x1881008) stays 0 in the
+		 * UEFI-loaded flow even when the SP is up; the SP publishes
+		 * its SMEM address in 0x1885008 (observed 0x80a6b030 after
+		 * the rproc attach chain). Check that register instead. */
+		{
+			void __iomem *addr_reg = ioremap(0x1885008, 0x10);
+			u32 sp_up = addr_reg ? readl_relaxed(addr_reg) : 0;
+
+			if (addr_reg)
+				iounmap(addr_reg);
+			if (!sp_up && (!spss_code_size_reg ||
+			    !readl_relaxed(spss_code_size_reg))) {
+				pr_warn("KDBG-SP-GUARD: SP down, skip shutdown app %d\n",
+					app_id);
+				return -ENODEV;
+			}
 		}
 	}
 

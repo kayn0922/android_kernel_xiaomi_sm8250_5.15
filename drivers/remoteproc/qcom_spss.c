@@ -656,7 +656,14 @@ static int qcom_spss_init_mmio(struct platform_device *pdev, struct qcom_spss *s
 	int ret;
 
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "rmb_general_purpose");
-	spss->rmb_gpm = devm_ioremap_resource(&pdev->dev, res);
+	/* PORT-FIX(2026-08-14): the frozen 4.19 DT lacks the
+	 * rmb_general_purpose reg entry (the soc2sp RMB lives at
+	 * 0x1881030, see the qcom,spcom node). Fall back to the fixed
+	 * address instead of failing the probe. */
+	if (!res)
+		spss->rmb_gpm = devm_ioremap(&pdev->dev, 0x1881030, 0x4);
+	else
+		spss->rmb_gpm = devm_ioremap_resource(&pdev->dev, res);
 	if (IS_ERR(spss->rmb_gpm))
 		return PTR_ERR(spss->rmb_gpm);
 
@@ -731,6 +738,18 @@ static int qcom_spss_probe(struct platform_device *pdev)
 	desc = of_device_get_match_data(&pdev->dev);
 	if (!desc)
 		return -EINVAL;
+
+	/* PORT-FIX(2026-08-14): "qcom,pil-tz-generic" also matches the
+	 * cvpss node in the frozen DT; only claim the SPSS one (pas-id 0x0e). */
+	{
+		u32 pas_id = 0;
+
+		of_property_read_u32(pdev->dev.of_node, "qcom,pas-id", &pas_id);
+		if (pas_id && pas_id != desc->pas_id) {
+			dev_dbg(&pdev->dev, "pas-id %u is not spss, skip\n", pas_id);
+			return -ENODEV;
+		}
+	}
 
 	/*
 	 * 5.15 port: this platform has no qcom,scm DT node, so the
@@ -820,10 +839,16 @@ static int qcom_spss_probe(struct platform_device *pdev)
 	}
 
 	qcom_add_glink_spss_subdev(rproc, &spss->glink_subdev, "spss");
+	/* PORT-FIX(2026-08-14): the frozen 4.19 DT has no interrupt-names,
+	 * so qcom_sysmon cannot get its shutdown-ack IRQ. The UEFI-loaded
+	 * SP model (4.19 semantics) has no kernel sysmon QMI anyway — make
+	 * the subdevice optional instead of failing the whole probe. */
 	spss->sysmon_subdev = qcom_add_sysmon_subdev(rproc, desc->ssr_name, -EINVAL);
 	if (IS_ERR(spss->sysmon_subdev)) {
-		dev_err(spss->dev, "failed to add sysmon subdevice\n");
-		goto deinit_wakeup_source;
+		dev_warn(spss->dev, "sysmon subdevice unavailable (%ld), "
+			 "continuing without it\n",
+			 PTR_ERR(spss->sysmon_subdev));
+		spss->sysmon_subdev = NULL;
 	}
 
 	qcom_add_ssr_subdev(rproc, &spss->ssr_subdev, desc->ssr_name);
@@ -855,7 +880,9 @@ static int qcom_spss_probe(struct platform_device *pdev)
 	return 0;
 
 remove_subdev:
-	qcom_remove_sysmon_subdev(spss->sysmon_subdev);
+	/* PORT-FIX(2026-08-14): sysmon may be absent, see above */
+	if (spss->sysmon_subdev)
+		qcom_remove_sysmon_subdev(spss->sysmon_subdev);
 deinit_wakeup_source:
 	device_init_wakeup(spss->dev, false);
 free_rproc:
@@ -871,7 +898,9 @@ static int qcom_spss_remove(struct platform_device *pdev)
 	rproc_del(spss->rproc);
 	qcom_remove_glink_spss_subdev(spss->rproc, &spss->glink_subdev);
 	qcom_remove_ssr_subdev(spss->rproc, &spss->ssr_subdev);
-	qcom_remove_sysmon_subdev(spss->sysmon_subdev);
+	/* PORT-FIX(2026-08-14): sysmon may be absent, see probe */
+	if (spss->sysmon_subdev)
+		qcom_remove_sysmon_subdev(spss->sysmon_subdev);
 	device_init_wakeup(spss->dev, false);
 	rproc_free(spss->rproc);
 
@@ -890,6 +919,10 @@ static const struct of_device_id spss_of_match[] = {
 	{ .compatible = "qcom,sm8250-spss-pas", .data = &spss_resource_init},
 	{ .compatible = "qcom,waipio-spss-pas", .data = &spss_resource_init},
 	{ .compatible = "qcom,kalama-spss-pas", .data = &spss_resource_init},
+	/* PORT-FIX(2026-08-14): the frozen 4.19 DT names the spss node
+	 * "qcom,pil-tz-generic" (same as cvpss). Probe-side pas-id guard
+	 * keeps the cvpss node off this driver. */
+	{ .compatible = "qcom,pil-tz-generic", .data = &spss_resource_init},
 	{ },
 };
 MODULE_DEVICE_TABLE(of, spss_of_match);
