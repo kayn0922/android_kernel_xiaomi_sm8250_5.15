@@ -244,26 +244,6 @@ struct qcom_glink *qcom_glink_spss_register(struct device *parent,
 		goto err_put_dev;
 	}
 
-	/* DBG (5.15 port): SP state — the reg qcom,spss-addr/size are
-	 * written by the SP firmware after boot; all-zero means the SP
-	 * never ran. */
-	{
-		struct resource r_a, r_s;
-		void __iomem *a = NULL, *s = NULL;
-
-		if (!of_address_to_resource(node, 0, &r_a) &&
-		    !of_address_to_resource(node, 1, &r_s)) {
-			a = ioremap(r_a.start, resource_size(&r_a));
-			s = ioremap(r_s.start, resource_size(&r_s));
-		}
-		pr_info("DBG-GLINK-SPSS: pid=%d spss_addr=%08x "
-			"spss_size=%08x\n", remote_pid,
-			a ? readl_relaxed(a) : 0,
-			s ? readl_relaxed(s) : 0);
-		if (a) iounmap(a);
-		if (s) iounmap(s);
-	}
-
 	rx_pipe = devm_kzalloc(dev, sizeof(*rx_pipe), GFP_KERNEL);
 	tx_pipe = devm_kzalloc(dev, sizeof(*tx_pipe), GFP_KERNEL);
 	if (!rx_pipe || !tx_pipe) {

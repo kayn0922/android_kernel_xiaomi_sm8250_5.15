@@ -1486,17 +1486,6 @@ static int sde_rsc_probe(struct platform_device *pdev)
 	struct sde_rsc_priv *rsc;
 	static int counter;
 	char  name[MAX_RSC_CLIENT_NAME_LEN];
-	/* KDBG (2026-08-14): first probe runs before the pmsg console
-	 * registers — defer once so the real attempt is visible. */
-	static bool kdbg_defer_once = true;
-
-	pr_info("KDBG-SDERSC: probe enter %s\n", dev_name(&pdev->dev));
-	if (kdbg_defer_once) {
-		kdbg_defer_once = false;
-		pr_info("KDBG-SDERSC: first call -> -EPROBE_DEFER for pmsg visibility\n");
-		return -EPROBE_DEFER;
-	}
-
 	if (counter >= MAX_RSC_COUNT) {
 		pr_err("sde rsc supports probe till MAX_RSC_COUNT=%d devices\n",
 			MAX_RSC_COUNT);
@@ -1561,12 +1550,9 @@ static int sde_rsc_probe(struct platform_device *pdev)
 
 	rsc->fs = devm_regulator_get(&pdev->dev, "vdd");
 	if (IS_ERR_OR_NULL(rsc->fs)) {
-		/* PORT-FIX (2026-08-14): the frozen 4.19 DT points vdd-supply
-		 * at the standalone qcom,gdsc@af03000 node ("mdss_core_gdsc"),
-		 * which has no matching 5.15 driver. In 5.15 that GDSC lives
-		 * inside dispcc and is voted through the dispcc clocks that
-		 * dsi_ctrl/dsi_phy enable — treat the missing "vdd" as optional
-		 * instead of fake-succeeding without component_add. */
+		/* PORT-FIX(2026-08-14): frozen 4.19 DT has no driver for the
+		 * standalone mdss_core_gdsc node; the rail is managed through
+		 * dispcc clocks. Treat a missing "vdd" as optional. */
 		rsc->fs = NULL;
 		pr_warn("sde rsc: vdd regulator not found, continuing without it\n");
 	}
@@ -1594,10 +1580,8 @@ static int sde_rsc_probe(struct platform_device *pdev)
 		pr_err("failed to enable sde rsc power resources rc:%d\n", ret);
 		goto sde_rsc_fail;
 	}
-	pr_info("KDBG-SDERSC: resource_enable ok\n");
 
 	ret = sde_rsc_timer_calculate(rsc, NULL, SDE_RSC_IDLE_STATE);
-	pr_info("KDBG-SDERSC: timer_calculate ret=%d\n", ret);
 	if (ret)
 		goto sde_rsc_fail;
 
@@ -1625,7 +1609,6 @@ static int sde_rsc_probe(struct platform_device *pdev)
 	return ret;
 
 sde_rsc_fail:
-	pr_info("KDBG-SDERSC: FAIL path, ret=%d\n", ret);
 	sde_rsc_deinit(pdev, rsc);
 rsc_alloc_fail:
 	return ret;

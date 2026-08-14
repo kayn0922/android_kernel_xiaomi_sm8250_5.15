@@ -374,10 +374,9 @@ static int qcom_smmu500_reset(struct arm_smmu_device *smmu)
 {
 	const struct device_node *np = smmu->dev->of_node;
 
-	/* PORT-FIX (2026-08-14): the frozen 4.19 firmware (XBL)
-	 * pre-programs the SMMU — S2CRs/context banks for UFS and crypto
-	 * run from boot; a global reset destroys that programming and
-	 * takes UFS DMA down with it (round-2j doorbell timeouts). */
+	/* PORT-FIX(2026-08-14): the 4.19 firmware pre-programs S2CRs and
+	 * context banks (UFS/crypto run from boot); a global reset breaks
+	 * UFS DMA. Honor qcom,skip-init. */
 	if (of_property_read_bool(np, "qcom,skip-init"))
 		return 0;
 
@@ -434,8 +433,8 @@ static const struct of_device_id __maybe_unused qcom_smmu_impl_of_match[] = {
 	{ .compatible = "qcom,sm8150-smmu-500" },
 	{ .compatible = "qcom,sm8250-smmu-500" },
 	{ .compatible = "qcom,sm8350-smmu-500" },
-	/* PORT-FIX(2026-08-14): frozen 4.19 DT (umi) names the apps smmu
-	 * "qcom,qsmmu-v500" — same hardware as sm8250-smmu-500. */
+	/* PORT-FIX(2026-08-14): frozen 4.19 DT alias for the sm8250
+	 * MMU-500 apps smmu. */
 	{ .compatible = "qcom,qsmmu-v500" },
 	{ }
 };

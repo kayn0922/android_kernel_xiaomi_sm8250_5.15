@@ -1523,9 +1523,9 @@ static int __qseecom_set_sb_memory(struct qseecom_registered_listener_list *svc,
 		}
 	}
 
-	/* 实验 #187:REGISTER_LISTENER 前放缓节奏。卡死点偶发漂移
-	 * (#185:1100 / #186:2000),且打印改变时序会让卡死提前 —
-	 * TZ 对 REGISTER 序列的时序敏感(竞态)。固定间隔降低触发概率。 */
+	/* TZ is timing-sensitive on the REGISTER sequence (race); a
+	 * fixed delay before REGISTER_LISTENER lowers the trigger odds
+	 * (the hang point drifts: #185:1100, #186:2000). */
 	usleep_range(10000, 12000);
 
 	mutex_unlock(&listener_access_lock);
@@ -2180,9 +2180,6 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 					status = QSEOS_RESULT_FAILURE;
 					goto err_resp;
 				}
-				/* DBG(#189): TA request arrival trace */
-				pr_info("KDBG-TA-REQ: lstnr %d TA request, waking\n",
-					lstnr);
 				wake_up_interruptible(&ptr_svc->rcv_req_wq);
 				break;
 			}
@@ -2258,15 +2255,9 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 				if (wret < 0)
 					continue;	/* interrupted: retry, like original */
 
-				/* 1s tick without listener response */
-				pr_info("KDBG-TA: lstnr %d no SEND_RESP after %ums "
-					"(app %d, gflag %d, sflag %d, abort %d)\n",
-					lstnr, jiffies_to_msecs(jiffies - wait_start),
-					data->client.app_id, qseecom.send_resp_flag,
-					ptr_svc->send_resp_flag, ptr_svc->abort);
 				if (time_after(jiffies, wait_deadline)) {
-					pr_err("KDBG-TA: lstnr %d SEND_RESP TIMEOUT "
-						"(%d ms), giving up (app %d)\n",
+					pr_err("listener %d SEND_RESP timed out "
+						"after %d ms (app %d)\n",
 						lstnr, QSEECOM_LSNR_RSP_TIMEOUT_MS,
 						data->client.app_id);
 					rc = -ETIMEDOUT;
@@ -2280,7 +2271,7 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 		/* restore signal mask */
 		sigprocmask(SIG_SETMASK, &old_sigset, NULL);
 		if (rc == -ETIMEDOUT) {
-			pr_err("KDBG-TA: lstnr timeout, cleaning listener state\n");
+			pr_err("listener timeout, cleaning listener state\n");
 			qseecom.send_resp_flag = 0;
 			ptr_svc->send_resp_flag = 0;
 			ptr_svc->listener_in_use = false;
@@ -2562,9 +2553,6 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 					status = QSEOS_RESULT_FAILURE;
 					goto err_resp;
 				}
-				/* DBG(#189): TA request arrival trace */
-				pr_info("KDBG-TA-REQ: lstnr %d TA request, waking\n",
-					lstnr);
 				wake_up_interruptible(&ptr_svc->rcv_req_wq);
 				break;
 			}
@@ -2632,15 +2620,9 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 				if (wret < 0)
 					continue;	/* interrupted: retry, like original */
 
-				/* 1s tick without listener response */
-				pr_info("KDBG-TA: [r] lstnr %d no SEND_RESP after %ums "
-					"(app %d, gflag %d, sflag %d, abort %d)\n",
-					lstnr, jiffies_to_msecs(jiffies - wait_start),
-					data->client.app_id, qseecom.send_resp_flag,
-					ptr_svc->send_resp_flag, ptr_svc->abort);
 				if (time_after(jiffies, wait_deadline)) {
-					pr_err("KDBG-TA: [r] lstnr %d SEND_RESP TIMEOUT "
-						"(%d ms), giving up (app %d)\n",
+					pr_err("listener %d SEND_RESP timed out "
+						"after %d ms (app %d)\n",
 						lstnr, QSEECOM_LSNR_RSP_TIMEOUT_MS,
 						data->client.app_id);
 					rc = -ETIMEDOUT;
@@ -2659,7 +2641,7 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 		/* restore signal mask */
 		sigprocmask(SIG_SETMASK, &old_sigset, NULL);
 		if (rc == -ETIMEDOUT) {
-			pr_err("KDBG-TA: [r] lstnr timeout, cleaning listener state\n");
+			pr_err("listener timeout, cleaning listener state\n");
 			ptr_svc->listener_in_use = false;
 			__qseecom_clean_listener_sglistinfo(ptr_svc);
 			wake_up_interruptible(&ptr_svc->listener_block_app_wq);
@@ -4636,7 +4618,7 @@ static int qseecom_receive_req(struct qseecom_dev_handle *data)
 
 	while (1) {
 		/* DBG(#189): bounded wait + trace — confirms whether the TA
-		 * ever sends a request (KDBG-TA-REQ at the wakeup site) or
+		 * ever sends a request (the wakeup site) or
 		 * qseecomd just sits here forever. */
 		int wret = wait_event_interruptible_timeout(
 				this_lstnr->rcv_req_wq,
@@ -7755,9 +7737,6 @@ static long qseecom_ioctl(struct file *file,
 	void __user *argp = (void __user *) arg;
 	bool perf_enabled = false;
 
-	/* DBG: 定位 qseecomd 卡死点(5.15 port) */
-	pr_info("KDBG-ioctl pid=%d cmd=0x%x\n", task_tgid_nr(current), cmd);
-
 	if (!data) {
 		pr_err("Invalid/uninitialized device handle\n");
 		return -EINVAL;
@@ -9774,11 +9753,11 @@ static int qseecom_probe(struct platform_device *pdev)
 {
 	int rc;
 
-	/* 5.15 port (reverted 2026-08-09): qseecom 重新启用 —
-	 * Keymaster4 Legacy 方案需要 TZ 通信(keymaster@4.0 HIDL →
-	 * qseecom → TZ trustlet)来 unwrap metadata wrapped key。
-	 * 之前的"卡死"问题(SCM 忙等)如果复现,需要在 SCM 路径加
-	 * 超时/快速失败,而不是整个禁用。 */
+	/* 5.15 port: qseecom re-enabled — the Keymaster4 Legacy path
+	 * needs TZ comms (keymaster@4.0 HIDL -> qseecom -> TZ trustlet)
+	 * to unwrap the metadata wrapped key. If the old SCM busy-wait
+	 * hang recurs, add a timeout to the SCM path rather than
+	 * disabling qseecom. */
 	rc = qseecom_init_dev(pdev);
 	if (rc)
 		return rc;

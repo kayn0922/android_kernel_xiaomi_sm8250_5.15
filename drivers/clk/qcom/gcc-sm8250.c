@@ -2975,8 +2975,9 @@ static struct clk_branch gcc_ufs_phy_unipro_core_clk = {
 
 static struct clk_branch gcc_usb30_prim_master_clk = {
 	.halt_reg = 0xf010,
-	/* 移植修复:4.19 上该 clock 使能从不等待 status(USB PLL 未初始化时
-	 * status 不更新 → -EBUSY → dwc3 probe 失败);跳过 halt 检查 */
+	/* PORT-FIX: 4.19 never waits for the status bit on enable (an
+	 * uninitialized USB PLL leaves it stale -> -EBUSY -> dwc3 probe
+	 * fails); skip the halt check. */
 	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0xf010,
@@ -2995,7 +2996,7 @@ static struct clk_branch gcc_usb30_prim_master_clk = {
 
 static struct clk_branch gcc_usb30_prim_mock_utmi_clk = {
 	.halt_reg = 0xf01c,
-	/* 移植修复:USB PLL 未初始化时 status 不更新(同 master_clk) */
+	/* PORT-FIX: same stale-status issue as master_clk */
 	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0xf01c,
@@ -3015,7 +3016,7 @@ static struct clk_branch gcc_usb30_prim_mock_utmi_clk = {
 
 static struct clk_branch gcc_usb30_prim_sleep_clk = {
 	.halt_reg = 0xf018,
-	/* 移植修复:同上 */
+	/* PORT-FIX: same as above */
 	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0xf018,

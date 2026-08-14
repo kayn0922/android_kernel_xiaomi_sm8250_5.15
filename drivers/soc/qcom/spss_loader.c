@@ -89,10 +89,9 @@ static void spss_load_work_fn(struct work_struct *work)
 	bool relocate = false;
 	int i, ret;
 
-	/* PORT-FIX(2026-08-13, 4.19 对比): 4.19 内核从不对已运行的 SP 做
-	 * PAS auth_and_reset —— SP 固件由 UEFI 装载并运行 glink。这里若
-	 * 检测到 SP 已在跑(code-size 寄存器非 0)就完全跳过加载,防止
-	 * 把活着的 SP 强制重置。 */
+	/* PORT-FIX(2026-08-13): 4.19 never PAS auth_and_resets a running
+	 * SP — the firmware is UEFI-loaded and runs glink. Skip the load
+	 * entirely when the SP is already up. */
 	{
 		void __iomem *cs = ioremap(0x1881008, 0x10);
 
@@ -100,10 +99,9 @@ static void spss_load_work_fn(struct work_struct *work)
 			u32 code_size = readl_relaxed(cs);
 
 			iounmap(cs);
-			/* PORT-FIX(2026-08-14): code_size stays 0 in the
-			 * UEFI-loaded flow even when the SP is up; check the
-			 * SP-published SMEM address register instead — a
-			 * PAS reload of a running SP corrupts its state. */
+			/* PORT-FIX(2026-08-14): code_size stays 0 when the
+			 * SP is UEFI-booted; check spss_addr instead — a PAS
+			 * reload of a running SP corrupts it. */
 			{
 				void __iomem *addr_reg = ioremap(0x1885008, 0x10);
 				u32 sp_addr = addr_reg ? readl_relaxed(addr_reg) : 0;
@@ -171,10 +169,10 @@ static void spss_load_work_fn(struct work_struct *work)
 		kfree(mdt);
 		return;
 	}
-	/* 修正(2026-08-12):TZ 期望 ehdr 与 hash 段紧密相连无 padding
-	 * (qcom_mdt_read_metadata 语义);packed mdt 本身就是
-	 * [ehdr 148B][hash 6712B] 连续布局,原样整包传入即可。
-	 * 之前按 phdr1.p_offset=0x1000 重建(中间塞 0 padding)被 TZ 拒 -EINVAL。 */
+	/* TZ expects the ehdr and hash segment contiguous without padding
+	 * (qcom_mdt_read_metadata semantics); the packed mdt is already
+	 * [ehdr 148B][hash 6712B], pass it verbatim. Rebuilding around
+	 * phdr1.p_offset=0x1000 was rejected with -EINVAL. */
 	metadata = kmemdup(mdt, mdt_len, GFP_KERNEL);
 	if (!metadata) {
 		kfree(mdt);

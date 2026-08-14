@@ -122,9 +122,8 @@ static bool qcom_ice_supported(struct ufs_qcom_host *host)
 	dev_info(dev, "Found QC Inline Crypto Engine (ICE) v%d.%d.%d\n",
 		 major, minor, step);
 
-	/* PORT-FIX(2026-08-13, 4.19 对比): 4.19 的 ice_check_fuse_setting
-	 * 对 ICE >= 3.2 跳过 fuse 检查(高版本 fuse 位语义不同,
-	 * 照抄检查会误判禁用)。 */
+	/* PORT-FIX(2026-08-13): 4.19 ice_check_fuse_setting skips the
+	 * fuse check for ICE >= 3.2 (fuse bit semantics differ there). */
 	if (minor < 2) {
 		/* If fuses are blown, ICE might not work in the standard
 		 * way. */
@@ -292,18 +291,16 @@ static int ufs_qcom_ice_set_key(struct ufs_hba *hba,
 	desc.args[4] = data_unit_mask;
 	desc.args[5] = UFS_CE;
 
-	/* PORT-FIX(2026-08-13, 4.19 对比): 4.19 在 TZ 调用前后
-	 * pm_runtime_get_sync/put 保证 UFS 时钟在线(ufshcd-crypto-qti.c) */
+	/* PORT-FIX(2026-08-13): 4.19 wrapped TZ calls with
+	 * pm_runtime_get_sync/put to keep the UFS clocks on. */
 	if (!hba->pm_op_in_progress)
 		pm_runtime_get_sync(hba->dev);
 	err = scm_call2_noretry(TZ_ES_CONFIG_SET_ICE_KEY_CE_TYPE_ID, &desc);
 	if (!hba->pm_op_in_progress)
 		pm_runtime_put_sync(hba->dev);
 	if (err) {
-		dev_err(hba->dev, "KDBG-ICE: set %skey slot %d failed: %d\n",
-			wrapped ? "wrapped " : "", slot, err);
-		/* PORT-FIX(4.19 crypto_qti_program_key 回滚语义): 失败后
-		 * invalidate 该 slot,避免半写入 key 残留 */
+		/* PORT-FIX: 4.19 rollback semantics — invalidate the slot
+		 * on failure so a half-written key does not linger. */
 		ufs_qcom_ice_invalidate_key(slot);
 	}
 
@@ -378,22 +375,17 @@ int ufs_qcom_ice_derive_sw_secret(struct ufs_hba *hba, const u8 *eph_key,
 	desc.args[2] = shm_secret.paddr;
 	desc.args[3] = BLK_CRYPTO_SW_SECRET_SIZE;
 
-	/* PORT-FIX(2026-08-13, 4.19 对比): TZ 调用加 runtime PM 保护 */
+	/* PORT-FIX(2026-08-13): keep runtime PM on across the TZ call. */
 	if (!hba->pm_op_in_progress)
 		pm_runtime_get_sync(hba->dev);
 	err = scm_call2(TZ_ES_RETRIEVE_RAW_SECRET_CE_TYPE_ID, &desc);
 	if (!hba->pm_op_in_progress)
 		pm_runtime_put_sync(hba->dev);
-	if (err) {
-		dev_err(hba->dev, "KDBG-ICE: retrieve raw secret failed: %d\n",
-			err);
+	if (err)
 		goto out;
-	}
 	__dma_map_area(shm_secret.vaddr, BLK_CRYPTO_SW_SECRET_SIZE,
 		       DMA_FROM_DEVICE);
 	memcpy(sw_secret, shm_secret.vaddr, BLK_CRYPTO_SW_SECRET_SIZE);
-	dev_info(hba->dev, "KDBG-ICE: raw secret derived (%zu-byte key)\n",
-		 eph_key_size);
 
 out:
 	qtee_shmbridge_free_shm(&shm_secret);

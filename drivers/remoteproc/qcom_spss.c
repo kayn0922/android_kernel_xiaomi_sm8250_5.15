@@ -267,9 +267,9 @@ static void mask_scsr_irqs(struct qcom_spss *spss)
 {
 	uint32_t mask_val;
 
-	/* PORT-FIX(2026-08-13, 4.19 对比): 4.19 的 pil probe 写
-	 * ~BIT24 & ~BIT25 —— 除 initdone/pbldone 外全 mask。全 mask(~0)
-	 * 会让 UEFI 已启动的 SP 的 initdone 中断永远不可见,握手受阻。 */
+	/* PORT-FIX(2026-08-13): 4.19 masks ~BIT24 & ~BIT25 (all but
+	 * initdone/pbldone); masking ~0 hides the initdone interrupt
+	 * from a UEFI-booted SP and blocks the handshake. */
 	mask_val = ~BIT(spss->bits_arr[ERR_READY]) &
 		   ~BIT(spss->bits_arr[PBL_DONE]);
 	__raw_writel(mask_val,  spss->irq_mask);
@@ -363,12 +363,11 @@ static int spss_attach(struct rproc *rproc)
 
 	unmask_scsr_irqs(spss);
 
-	/* PORT-FIX(2026-08-13, 4.19 SSR 对比): UEFI 已启动 SP
-	 * (RPROC_DETACHED, rmb_gpm BIT0==0) 时 init_done 早已断言,
-	 * 而本设备 SP2SOC irq 路径与 stock 平台不同,等待必然白烧
-	 * 5s 后超时。DETACHED 直接视作就绪 —— 让 rproc_boot 走完
-	 * prepare→start,触发 ssr/sysmon/glink subdev 事件链(等价
-	 * 4.19 的 AFTER_POWERUP 广播)。 */
+	/* PORT-FIX(2026-08-13): a UEFI-booted SP (RPROC_DETACHED,
+	 * rmb_gpm BIT0==0) already asserted init_done; waiting on this
+	 * device's SP2SOC irq path just burns the 5s timeout. Treat
+	 * DETACHED as ready so rproc_boot fires the ssr/sysmon/glink
+	 * subdev chain (4.19's AFTER_POWERUP equivalent). */
 	if (rproc->state == RPROC_DETACHED) {
 		dev_info(spss->dev,
 			 "SP preloaded by UEFI, skipping init_done wait\n");
@@ -866,12 +865,12 @@ static int qcom_spss_probe(struct platform_device *pdev)
 		goto remove_subdev;
 
 	/*
-	 * PORT-FIX(2026-08-13, 4.19 SSR 对比): rproc_boot 触发
-	 * ssr/sysmon/glink subdev 事件链(spss_utils 的 SPU_POWER_UP
-	 * 事件、sysmon QMI 建立、SSR notifier 广播 —— 4.19 的
-	 * AFTER_POWERUP 等价物)。DETACHED 分支在 spss_attach 里
-	 * 跳过 5s 等待。失败不致命:SP 通信走 glink_probe 的直接
-	 * 注册路径(纯 SMEM FIFO,4.19 语义)。 */
+	 * PORT-FIX(2026-08-13): rproc_boot fires the ssr/sysmon/glink
+	 * subdev chain (SPU_POWER_UP event, sysmon QMI, SSR notifier —
+	 * 4.19's AFTER_POWERUP equivalent). The DETACHED path skips the
+	 * 5s wait in spss_attach. Failure is non-fatal: SP comms run
+	 * through the glink_probe direct-registration path (pure SMEM
+	 * FIFO, 4.19 semantics). */
 	ret = rproc_boot(rproc);
 	if (ret)
 		dev_info(&pdev->dev,

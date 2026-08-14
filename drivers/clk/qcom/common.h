@@ -29,9 +29,8 @@ struct qcom_cc_desc {
 	size_t num_gdscs;
 	struct clk_hw **clk_hws;
 	size_t num_clk_hws;
-	/* PORT-FIX(2026-08-14): optional DT clock index remap for frozen
-	 * 4.19 DTs whose numbering predates the EDP block; return UINT_MAX
-	 * for indexes with no 5.15 equivalent. */
+	/* PORT-FIX(2026-08-14): optional DT clock-index remap for frozen
+	 * 4.19 DTs (pre-EDP numbering); return UINT_MAX if unmappable. */
 	unsigned int (*clk_idx_remap)(unsigned int idx);
 };
 

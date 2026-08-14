@@ -414,32 +414,8 @@ int dwc3_send_gadget_ep_cmd(struct dwc3_ep *dep, unsigned int cmd,
 	} while (--timeout);
 
 	if (timeout == 0) {
-		void __iomem *phy = ioremap(0x88e3000, 0x110);
-
-		if (dwc->dev->parent)
-			dwc3_qcom_dbg_dump_clocks(dwc->dev->parent);
-		if (phy) {
-			void __iomem *gcc = ioremap(0x100000, 0x100000);
-
-			dev_err(dwc->dev, "DBG-PHY: CFG0=0x%08x UTMI0=0x%08x COMMON0=0x%08x\n",
-				readl(phy + 0x94), readl(phy + 0x3c), readl(phy + 0x44));
-			if (gcc)
-				dev_err(dwc->dev, "DBG-GDSC: GDSCR=0x%08x MASTER_CBCR=0x%08x UTMI_CBCR=0x%08x\n",
-					readl(gcc + 0xf004), readl(gcc + 0xf010), readl(gcc + 0xf01c));
-			if (gcc)
-				iounmap(gcc);
-			iounmap(phy);
-		}
 		ret = -ETIMEDOUT;
 		cmd_status = -ETIMEDOUT;
-		dev_err(dwc->dev,
-			"DBG-DEPCMD-TO: %s cmd=0x%x DEPCMD=0x%08x GSNPSID=0x%08x DCTL=0x%08x DSTS=0x%08x GCTL=0x%08x GUSB2PHYCFG=0x%08x\n",
-			dep->name, cmd, dwc3_readl(dep->regs, DWC3_DEPCMD),
-			dwc3_readl(dwc->regs, DWC3_GSNPSID),
-			dwc3_readl(dwc->regs, DWC3_DCTL),
-			dwc3_readl(dwc->regs, DWC3_DSTS),
-			dwc3_readl(dwc->regs, DWC3_GCTL),
-			dwc3_readl(dwc->regs, DWC3_GUSB2PHYCFG(0)));
 	}
 
 	trace_dwc3_gadget_ep_cmd(dep, cmd, params, cmd_status);
@@ -4357,7 +4333,6 @@ static int dwc3_gadget_get_irq(struct dwc3 *dwc)
 		irq = -EINVAL;
 
 out:
-	dev_info(dwc->dev, "DBG-DWC3-IRQ: irq=%d\n", irq);
 	return irq;
 }
 
@@ -4471,8 +4446,6 @@ int dwc3_gadget_init(struct dwc3 *dwc)
 		dwc3_gadget_set_ssp_rate(dwc->gadget, dwc->max_ssp_rate);
 	else
 		dwc3_gadget_set_speed(dwc->gadget, dwc->maximum_speed);
-
-	dev_info(dwc->dev, "DBG-DWC3-GADGET: UDC registered OK\n");
 
 	return 0;
 

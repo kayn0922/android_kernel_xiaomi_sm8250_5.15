@@ -151,7 +151,8 @@ static void deferred_probe_work_func(struct work_struct *work)
 
 		dev_dbg(dev, "Retrying from deferred list\n");
 		bus_probe_device(dev);
-		/* DBG: probe 已返回,清掉看门狗,避免误报卡在 probe */
+		/* DBG: probe returned; clear the watchdog to avoid false
+		 * "stuck in probe" reports */
 		dbg_probe_tsk = NULL;
 		mutex_lock(&deferred_probe_mutex);
 
@@ -323,9 +324,9 @@ int driver_deferred_probe_check_state(struct device *dev)
 
 	if (!driver_deferred_probe_timeout && initcalls_done) {
 		dev_warn(dev, "deferred probe timeout, ignoring dependency\n");
-		/* 移植修复:超时后应忽略依赖继续 probe(返回 0),
-		 * 主线 5.15 的 -ETIMEDOUT 会让 ufshc 等 deferred
-		 * 设备在重试时被永久拒绝,probe 永远不执行 */
+		/* PORT-FIX: after the timeout, keep probing and ignore the
+		 * dependency (return 0); mainline -ETIMEDOUT permanently
+		 * rejects deferred devices like ufshc on retry. */
 		return 0;
 	}
 

@@ -229,8 +229,8 @@ static struct clk_hw *qcom_cc_clk_hw_get(struct of_phandle_args *clkspec,
 	struct qcom_cc *cc = data;
 	unsigned int idx = clkspec->args[0];
 
-	/* PORT-FIX(2026-08-14): frozen 4.19 DTs use pre-EDP dispcc clock
-	 * numbering — apply the per-CC remap when provided. */
+	/* PORT-FIX(2026-08-14): apply per-CC index remap if provided
+	 * (frozen 4.19 DTs use pre-EDP numbering). */
 	if (cc->desc && cc->desc->clk_idx_remap) {
 		unsigned int remapped = cc->desc->clk_idx_remap(idx);
 

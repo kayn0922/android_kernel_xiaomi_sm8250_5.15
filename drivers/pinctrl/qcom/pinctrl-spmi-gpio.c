@@ -1004,8 +1004,8 @@ static int pmic_gpio_probe(struct platform_device *pdev)
 
 	npins = (uintptr_t) device_get_match_data(&pdev->dev);
 	if (!npins) {
-		/* 下游 DTS 用通用 "qcom,spmi-gpio",无 per-chip match data,
-		 * 从 reg size 推导 pin 数(每 pad 0x100) */
+		/* PORT-FIX: downstream DTS uses generic "qcom,spmi-gpio"
+		 * without match data; derive npins from reg size (0x100/pad). */
 		u32 size;
 		if (!of_property_read_u32_index(dev->of_node, "reg", 1, &size))
 			npins = size / 0x100;
@@ -1013,7 +1013,6 @@ static int pmic_gpio_probe(struct platform_device *pdev)
 			dev_err(dev, "cannot determine pin count\n");
 			return -EINVAL;
 		}
-		dev_info(dev, "DBG-SPMI-GPIO: npins=%d from reg size\n", npins);
 	}
 
 	state = devm_kzalloc(dev, sizeof(*state), GFP_KERNEL);
@@ -1147,7 +1146,7 @@ static int pmic_gpio_remove(struct platform_device *pdev)
 }
 
 static const struct of_device_id pmic_gpio_of_match[] = {
-	/* 下游 DTS 通用名:npins 由 probe 从 reg size 推导 */
+	/* Downstream DTS uses the generic name; npins comes from reg size. */
 	{ .compatible = "qcom,spmi-gpio" },
 	/* pm660 has 13 GPIOs with holes on 1, 5, 6, 7, 8 and 10 */
 	{ .compatible = "qcom,pm660-gpio", .data = (void *) 13 },

@@ -148,17 +148,15 @@ int msm_dss_config_vreg(struct device *dev, struct dss_vreg *in_vreg,
 			curr_vreg = &in_vreg[i];
 			curr_vreg->vreg = regulator_get(dev,
 				curr_vreg->vreg_name);
-			/* PORT-FIX(2026-08-14): 4.19 用 PTR_RET(成功=0);
-			 * 移植机械替换成 PTR_ERR —— 成功返回的有效指针被
-			 * 抽出非零值 → 假失败。改 IS_ERR 判断。 */
+			/* PORT-FIX(2026-08-14): 4.19 used PTR_RET (0 == success);
+			 * the mechanical PTR_ERR swap made valid pointers look
+			 * like errors. Use IS_ERR instead. */
 			if (IS_ERR(curr_vreg->vreg)) {
 				rc = PTR_ERR(curr_vreg->vreg);
-				/* PORT-FIX(2026-08-14): frozen 4.19 DT points
-				 * several display supplies (mmcx/vdd) at
-				 * standalone qcom,gdsc@* nodes with no 5.15
-				 * driver; those rails are voted through the
-				 * dispcc clocks instead. Treat a missing
-				 * regulator as optional, not fatal. */
+				/* PORT-FIX(2026-08-14): frozen 4.19 DT has no
+				 * driver for the standalone qcom,gdsc@* nodes;
+				 * those rails are voted via dispcc clocks.
+				 * Treat a missing regulator as optional. */
 				DEV_WARN("%pS->%s: %s get failed rc=%d, "
 					 "continuing without it\n",
 					 __builtin_return_address(0), __func__,
@@ -250,12 +248,11 @@ int msm_dss_enable_vreg(struct dss_vreg *in_vreg, int num_vreg, int enable)
 
 	if (enable) {
 		for (i = 0; i < num_vreg; i++) {
-			/* PORT-FIX(2026-08-14): optional vreg (missing
-			 * regulator) — skip, see msm_dss_config_vreg */
+			/* PORT-FIX(2026-08-14): optional vreg, skip */
 			if (!in_vreg[i].vreg)
 				continue;
-			/* PORT-FIX(2026-08-14): PTR_RET -> PTR_ERR 机械替换
-			 * 同 151 行 —— 有效 regulator 指针被抽出非零值 */
+			/* PORT-FIX(2026-08-14): PTR_RET -> PTR_ERR swap made
+			 * valid pointers look like errors (see above). */
 			if (IS_ERR(in_vreg[i].vreg)) {
 				rc = PTR_ERR(in_vreg[i].vreg);
 				DEV_ERR("%pS->%s: %s regulator error. rc=%d\n",
@@ -389,10 +386,9 @@ int msm_dss_get_clk(struct device *dev, struct dss_clk *clk_arry, int num_clk)
 
 	for (i = 0; i < num_clk; i++) {
 		clk_arry[i].clk = clk_get(dev, clk_arry[i].clk_name);
-		/* PORT-FIX(2026-08-14): 4.19 用 PTR_RET;机械替换成 PTR_ERR
-		 * 后,成功返回的 clk 指针(0xffff8000...)截断成 int 得非零值
-		 * → mdss_pll probe "iface_clk get failed rc=424445568" 假失败
-		 * → dsi-display 永久 defer、面板点不亮。改 IS_ERR 判断。 */
+		/* PORT-FIX(2026-08-14): PTR_RET -> PTR_ERR swap made a valid
+		 * clk pointer look like an error and killed mdss_pll probe.
+		 * Use IS_ERR instead. */
 		if (IS_ERR(clk_arry[i].clk)) {
 			rc = PTR_ERR(clk_arry[i].clk);
 			DEV_ERR("%pS->%s: '%s' get failed. rc=%d\n",

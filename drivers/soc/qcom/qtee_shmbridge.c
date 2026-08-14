@@ -390,12 +390,11 @@ static int __init qtee_shmbridge_init(void)
 		pr_err("qtee shmbridge: qseecom_secmem not found\n");
 		return -ENODEV;
 	}
-	/* 实验 #181:memremap(WB)。dtbo v13 的 qseecom_region(reg+no-map)
-	 * 在 5.15 解析中 compatible matching fail → memblock_clear_nomap
-	 * → 区域实际 = 保留 + map(线性映射有效!)+ 未注册 CMA(CMA setup
-	 * 因 no-map 失败没跑)→ 无复用/UAF。memremap(WB) 返回 __va(线性
-	 * 地址,PTE 有效)→ 访问正常。ioremap(#180)反而因区域是 map 被拒
-	 * ("Don't allow RAM to be mapped")。清零保持逐字节循环(双保险)。 */
+	/* PORT-FIX: memremap(WB). With the dtbo v13 qseecom_region the
+	 * 5.15 compatible match fails, the region ends up reserved+mapped
+	 * (linear mapping valid, no CMA registration, no reuse/UAF), so
+	 * memremap(WB) returns a working linear address while ioremap is
+	 * rejected for mapped RAM. */
 	default_bridge.vaddr = memremap(default_bridge.paddr,
 					default_bridge.size, MEMREMAP_WB);
 	if (!default_bridge.vaddr) {
@@ -406,7 +405,7 @@ static int __init qtee_shmbridge_init(void)
 	pr_warn("qtee shmbridge: using qseecom_region 0x%llx size 0x%llx vaddr %px\n",
 		(u64)default_bridge.paddr, (u64)default_bridge.size,
 		default_bridge.vaddr);
-	/* DBG(#181): 立即验证映射可读写 */
+	/* DBG(#181): verify the mapping is readable/writable */
 	{
 		volatile u8 *t = (volatile u8 *)default_bridge.vaddr;
 		t[0] = 0xAA;
@@ -465,9 +464,8 @@ static int __init qtee_shmbridge_init(void)
 exit_destroy_pool:
 	gen_pool_destroy(default_bridge.genpool);
 exit_freebuf:
-	/* PORT-FIX(2026-08-13, 4.19 对比): vaddr 是 memremap 的映射
-	 * (no-map qseecom_secmem),free_pages 是錯的;4.19 用 RAM 池時
-	 * 才是 free_pages。 */
+	/* PORT-FIX(2026-08-13): vaddr comes from memremap (no-map
+	 * qseecom_secmem); free_pages was for the 4.19 RAM pool. */
 	memunmap(default_bridge.vaddr);
 exit:
 	return ret;

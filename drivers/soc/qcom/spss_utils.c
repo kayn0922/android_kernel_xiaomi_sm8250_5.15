@@ -1011,10 +1011,10 @@ static int spss_parse_dt(struct device_node *node)
 		pil_addr = (u32)r.start;
 	}
 
-	/* PORT-FIX(2026-08-13, 4.19 对比): 4.19 用 DT 的 qcom,pil-size
-	 * (0xF0000),不依赖 SP 是否已运行。5.15 的 get_pil_size 读
-	 * code-size 寄存器,SP 未启动时得 0 → cmac_mem 指向 pil 起点
-	 * 而非 pil 末尾。优先 DT,回退寄存器。 */
+	/* PORT-FIX(2026-08-13): prefer DT qcom,pil-size (4.19 layout);
+	 * get_pil_size reads the code-size register, which is 0 before
+	 * the SP boots, pointing cmac_mem at the pil base instead of
+	 * the IAR buffer. */
 	if (of_property_read_u32(node, "qcom,pil-size", &pil_size) ||
 	    !pil_size) {
 		spss_regs_base_addr =

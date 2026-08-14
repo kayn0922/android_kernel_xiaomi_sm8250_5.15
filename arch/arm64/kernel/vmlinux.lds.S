@@ -172,6 +172,9 @@ SECTIONS
 	/DISCARD/ : {
 		*(.interp .dynamic)
 		*(.dynsym .dynstr .hash .gnu.hash)
+		/* PORT-FIX(2026-08-14): newer GCC/binutils emit .ARM.attributes
+		 * on arm64; it is 32-bit metadata, discard it. */
+		*(.ARM.attributes)
 	}
 
 	. = KIMAGE_VADDR;

@@ -33,8 +33,8 @@ static int qcom_spcs_mbox_send_data(struct mbox_chan *chan, void *data)
 						   struct qcom_spcs_mbox,
 						   mbox);
 
-	/* PORT-FIX(2026-08-13, 4.19 对比): 4.19 的 apcs-ipc-mailbox
-	 * 写 BIT(0)=1 到 0x188501c 唤醒 SP;写 0 可能被 SP 侧忽略。 */
+	/* PORT-FIX(2026-08-13): 4.19 apcs-ipc-mailbox wrote BIT(0)=1
+	 * to 0x188501c to wake the SP; a 0 write may be ignored. */
 	writel_relaxed(BIT(0), spcs->base);
 	return 0;
 }
@@ -96,9 +96,6 @@ static int qcom_spcs_mbox_probe(struct platform_device *pdev)
 	spcs->mbox.txdone_irq = false;
 	spcs->mbox.txdone_poll = true;
 	spcs->mbox.of_xlate = qcom_spcs_mbox_of_xlate;
-
-	dev_info(dev, "DBG-SPCS: probe, base=%p, registering controller\n",
-		 spcs->base);
 
 	return devm_mbox_controller_register(dev, &spcs->mbox);
 }

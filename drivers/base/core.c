@@ -1019,7 +1019,8 @@ int device_links_check_suppliers(struct device *dev)
 
 		if (link->status != DL_STATE_AVAILABLE &&
 		    !(link->flags & DL_FLAG_SYNC_STATE_ONLY)) {
-			/* DBG: 打印不可用的 supplier,定位永久 defer 的设备 */
+			/* DBG: log unavailable suppliers to spot permanently
+			 * deferred devices */
 			pr_debug("DBG-DEVLINK %s: supplier %s status=%d flags=%#x\n",
 				dev_name(dev), dev_name(link->supplier),
 				link->status, link->flags);

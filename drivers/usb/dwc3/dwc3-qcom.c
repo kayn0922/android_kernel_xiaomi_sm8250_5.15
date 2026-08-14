@@ -165,8 +165,8 @@ static int __maybe_unused dwc3_qcom_register_extcon(struct dwc3_qcom *qcom)
 	if (!of_property_read_bool(dev->of_node, "extcon"))
 		return 0;
 
-	/* 移植修复:4.19 DT 的 extcon 指向 pdphy/eud(5.15 无驱动),
-	 * 获取失败时降级为无 extcon(不阻塞 probe) */
+	/* PORT-FIX: 4.19 DT extcon points at pdphy/eud (no driver in 5.15);
+	 * fall back to no extcon instead of blocking probe. */
 	qcom->edev = extcon_get_edev_by_phandle(dev, 0);
 	if (IS_ERR(qcom->edev)) {
 		dev_warn(dev, "no extcon device, disabling extcon support\n");
@@ -384,7 +384,7 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom)
 		dwc3_qcom_disable_interrupts(qcom);
 
 	for (i = 0; i < qcom->num_clocks; i++) {
-		/* 注意:set_rate 在这里会导致 clk 锁死(系统静止) — 已移除 */
+		/* NOTE: set_rate here locked up the clocks (silent hang) — removed. */
 		ret = clk_prepare_enable(qcom->clks[i]);
 		if (ret < 0) {
 			while (--i >= 0)
@@ -571,11 +571,8 @@ static int dwc3_qcom_clk_init(struct dwc3_qcom *qcom, int count)
 		}
 
 		qcom->clks[i] = clk;
-		dev_info(dev, "DBG-CLK: probe en [%d]=%s rate=%lu\n", i,
-			 __clk_get_name(clk), clk_get_rate(clk));
 	}
 
-	dev_info(dev, "DBG-CLK: clk_init done count=%d\n", qcom->num_clocks);
 	return 0;
 }
 
@@ -809,16 +806,12 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		}
 	}
 
-	/* 移植修复:devm_ioremap_resource 会 request 整个 ssusb 区域
-	 * (0xa600000-0xa6fffff),导致 dwc3 core(0xa60c100 起)的
-	 * devm_ioremap_resource 冲突 -EBUSY;改用 devm_ioremap(不占
-	 * resource tree) */
-	/* v21 修复:kona 的 QSCRATCH 是独立区块 @a6f8800 0x400
-	 * (4.19 kona.dtsi 的 qscratch@a6f8800),不是 wrapper 窗口起始。
-	 * 直接按 parent_res->start 当 qscratch 用会把 HS_PHY_CTRL 写进
-	 * 0xa600010 —— 无响应区域,写访问挂死总线(workqueue lockup,
-	 * CPU 卡死在 kworker 的 MMIO)。#245 时代试 0xf8800 挂死是因为
-	 * 6 路时钟尚未使能;现在 probe 已先开齐时钟,真 qscratch 可访问。*/
+	/* PORT-FIX: devm_ioremap_resource claims the whole ssusb region
+	 * (0xa600000-0xa6fffff) and -EBUSY-conflicts with the dwc3 core's
+	 * mapping; use devm_ioremap (no resource tree claim). */
+	/* PORT-FIX: kona QSCRATCH is a separate block @a6f8800 (4.19
+	 * kona.dtsi), not the wrapper base; using parent_res->start hits
+	 * 0xa600010 and hangs the bus. Real qscratch needs all 6 clocks on. */
 	qcom->qscratch_base = devm_ioremap(dev,
 					   parent_res->start +
 					   SDM845_QSCRATCH_BASE_OFFSET,
@@ -828,13 +821,11 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		goto free_urs;
 	}
 
-	dev_info(dev, "DBG-DWC3: setup_irq\n");
 	ret = dwc3_qcom_setup_irq(pdev);
 	if (ret) {
 		dev_err(dev, "failed to setup IRQs, err=%d\n", ret);
 		goto free_urs;
 	}
-	dev_info(dev, "DBG-DWC3: setup_irq done\n");
 
 	/*
 	 * Disable pipe_clk requirement if specified. Used when dwc3
@@ -854,12 +845,10 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		dev_err(dev, "failed to register DWC3 Core, err=%d\n", ret);
 		goto free_urs;
 	}
-	dev_info(dev, "DBG-DWC3: register_core done\n");
 
 	ret = dwc3_qcom_interconnect_init(qcom);
 	if (ret)
 		goto depopulate;
-	dev_info(dev, "DBG-DWC3: interconnect done\n");
 
 	/* 5.15 port fix (#241): usb_get_dr_mode() deadlocks on this platform —
 	 * TZ-era #174 showed it spinning on devtree_lock (RCU stall ~21-37s,
@@ -873,13 +862,9 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	pm_runtime_enable(dev);
 	pm_runtime_forbid(dev);
 
-	/* v22 修复:probe 期 vbus override 跳过 —— QSCRATCH 区域
-	 * (无论 wrapper 起始还是 +0xf8800)在 5.15 上访问即挂死总线
-	 * (CPU 卡在 MMIO,workqueue lockup;#245/#38/v21 三连实测)。
-	 * 6 路时钟+PHY 供电就绪也无法访问,疑似区域被更深层
-	 * gating 或固件占用。sessvld 缺席导致 D+ 不上拉的副作用
-	 * 留待后续通过 vbus notifier/用户态 devmem 路径再试。 */
-	dev_info(dev, "DBG-DWC3: vbus override SKIPPED (qscratch bus hang)\n");
+	/* PORT-FIX: any QSCRATCH access (wrapper base or +0xf8800) hangs
+	 * the bus on 5.15 even with clocks and PHY power on; skip the
+	 * vbus override. Missing sessvld / D+ pull-up is left for later. */
 
 	return 0;
 
@@ -1023,29 +1008,6 @@ static const struct acpi_device_id dwc3_qcom_acpi_match[] = {
 };
 MODULE_DEVICE_TABLE(acpi, dwc3_qcom_acpi_match);
 #endif
-
-void dwc3_qcom_dbg_dump_clocks(struct device *dev)
-{
-	struct dwc3_qcom *qcom = dev_get_drvdata(dev);
-	int i;
-
-	dev_info(dev, "DBG-CLK: dump dev=%s qcom=%p\n", dev_name(dev), qcom);
-	if (!qcom || !qcom->clks)
-		return;
-	if (qcom->qscratch_base)
-		dev_info(dev, "DBG-QSCRATCH: GEN_CFG=0x%08x HS_PHY_CTRL=0x%08x SS_PHY_CTRL=0x%08x\n",
-			 readl(qcom->qscratch_base + QSCRATCH_GENERAL_CFG),
-			 readl(qcom->qscratch_base + QSCRATCH_HS_PHY_CTRL),
-			 readl(qcom->qscratch_base + QSCRATCH_SS_PHY_CTRL));
-	for (i = 0; i < qcom->num_clocks; i++) {
-		struct clk_hw *hw = __clk_get_hw(qcom->clks[i]);
-
-		dev_info(dev, "DBG-CLK[%d]=%s en=%d rate=%lu\n", i,
-			 hw ? clk_hw_get_name(hw) : "?",
-			 hw ? clk_hw_is_enabled(hw) : -1,
-			 hw ? clk_hw_get_rate(hw) : 0);
-	}
-}
 
 static struct platform_driver dwc3_qcom_driver = {
 	.probe		= dwc3_qcom_probe,

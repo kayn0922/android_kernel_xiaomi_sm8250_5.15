@@ -124,4 +124,3 @@ msm_drm-$(CONFIG_DRM_MSM) += \
 obj-$(CONFIG_DRM_MSM)	+= msm_drm.o
 
 obj-$(CONFIG_DRM_FBDEV_EMULATION) += msm_fbdev.o
-$(info DBG: DRM_MSM=$(CONFIG_DRM_MSM) SDE=$(CONFIG_DRM_MSM_SDE) RSC=$(CONFIG_DRM_SDE_RSC))

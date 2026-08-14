@@ -244,9 +244,6 @@ static int dsi_ctrl_debugfs_init(struct dsi_ctrl *dsi_ctrl,
 	}
 
 	dsi_ctrl->debugfs_root = dir;
-	DSI_CTRL_INFO(dsi_ctrl, "PORT-FIX: debugfs_root=%px d_inode=%px name=%s parent=%s\n",
-			dir, dir->d_inode, dir->d_name.name,
-			parent ? (const char *)parent->d_name.name : "(null)");
 
 	snprintf(dbg_name, DSI_DEBUG_NAME_LEN, "dsi%d_ctrl",
 						dsi_ctrl->cell_index);
@@ -260,22 +257,12 @@ error:
 
 static int dsi_ctrl_debugfs_deinit(struct dsi_ctrl *dsi_ctrl)
 {
-	/* PORT-FIX (2026-08-14): make idempotent and negative-dentry safe —
-	 * the bind error path can reach deinit more than once, and a
-	 * debugfs_remove on an invalidated (d_inode=NULL) dentry oopses in
-	 * simple_recursive_removal (round-2d/2e). */
+	/* PORT-FIX(2026-08-14): idempotent and negative-dentry safe; the
+	 * bind error path can reach here twice, and a debugfs_remove on an
+	 * invalidated dentry oopses in simple_recursive_removal. */
 	if (!IS_ERR_OR_NULL(dsi_ctrl->debugfs_root)) {
-		struct dentry *d = dsi_ctrl->debugfs_root;
-
-		DSI_CTRL_INFO(dsi_ctrl,
-			"PORT-FIX: debugfs_deinit root=%px d_inode=%px positive=%d name=%s\n",
-			d, d->d_inode, d_is_positive(d), d->d_name.name);
-		if (d_is_positive(d)) {
-			debugfs_remove(d);
-		} else {
-			DSI_CTRL_ERR(dsi_ctrl,
-				"PORT-FIX: skipping remove of negative dentry %px\n", d);
-		}
+		if (d_is_positive(dsi_ctrl->debugfs_root))
+			debugfs_remove(dsi_ctrl->debugfs_root);
 		dsi_ctrl->debugfs_root = NULL;
 	}
 	return 0;
@@ -605,9 +592,9 @@ static int dsi_ctrl_clocks_deinit(struct dsi_ctrl *ctrl)
 	struct dsi_link_hs_clk_info *hs_link = &ctrl->clk_info.hs_link_clks;
 	struct dsi_clk_link_set *rcg = &ctrl->clk_info.rcg_clks;
 
-	/* PORT-FIX: clocks_init 的失败路径会把 ERR_PTR 留在这些字段里,
-	 * 直接 devm_clk_put(ERR_PTR) 触发 devres WARN_ON 连带崩溃。
-	 * 全部改为 !IS_ERR_OR_NULL 判定。 */
+	/* PORT-FIX: clocks_init's error path leaves ERR_PTR in these
+	 * fields; devm_clk_put(ERR_PTR) triggers a devres WARN and a
+	 * crash. Use !IS_ERR_OR_NULL checks throughout. */
 	if (!IS_ERR_OR_NULL(core->mdp_core_clk))
 		devm_clk_put(&ctrl->pdev->dev, core->mdp_core_clk);
 	if (!IS_ERR_OR_NULL(core->iface_clk))

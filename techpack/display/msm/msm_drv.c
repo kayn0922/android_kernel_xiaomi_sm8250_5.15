@@ -2049,11 +2049,6 @@ static int add_display_components(struct device *dev,
 			if (!node)
 				break;
 
-			/* KDBG (2026-08-14): display master binding is silent;
-			 * show exactly which connectors are wired into the
-			 * component match. */
-			pr_info("KDBG-SDEKMS: connector[%d]=%s avail=%d\n", i,
-				node->full_name, of_device_is_available(node));
 			component_match_add(dev, matchptr, compare_of, node);
 		}
 
@@ -2150,7 +2145,6 @@ int msm_get_mixer_count(struct msm_drm_private *priv,
 
 static int msm_drm_bind(struct device *dev)
 {
-	pr_info("KDBG-SDEKMS-BIND: msm_drm_bind enter\n");
 	return msm_drm_init(dev, &msm_driver);
 }
 
@@ -2172,29 +2166,15 @@ static int msm_pdev_probe(struct platform_device *pdev)
 {
 	int ret;
 	struct component_match *match = NULL;
-	/* KDBG (2026-08-14): first probe runs at ~0.5s before the pmsg
-	 * console registers — defer once so the real attempt lands in the
-	 * visible window. */
-	static bool kdbg_defer_once = true;
-
-	pr_info("KDBG-SDEKMS: probe enter %s\n", dev_name(&pdev->dev));
-	if (kdbg_defer_once) {
-		kdbg_defer_once = false;
-		pr_info("KDBG-SDEKMS: first call -> -EPROBE_DEFER for pmsg visibility\n");
-		return -EPROBE_DEFER;
-	}
 
 	ret = add_display_components(&pdev->dev, &match);
 	if (ret)
 		return ret;
-	pr_info("KDBG-SDEKMS: match %s\n", match ? "built" : "EMPTY");
 	if (!match)
 		return -ENODEV;
 
 	pdev->dev.coherent_dma_mask = DMA_BIT_MASK(32);
-	ret = component_master_add_with_match(&pdev->dev, &msm_drm_ops, match);
-	pr_info("KDBG-SDEKMS: master add ret=%d\n", ret);
-	return ret;
+	return component_master_add_with_match(&pdev->dev, &msm_drm_ops, match);
 }
 
 static int msm_pdev_remove(struct platform_device *pdev)
