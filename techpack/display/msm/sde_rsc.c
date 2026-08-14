@@ -1486,6 +1486,16 @@ static int sde_rsc_probe(struct platform_device *pdev)
 	struct sde_rsc_priv *rsc;
 	static int counter;
 	char  name[MAX_RSC_CLIENT_NAME_LEN];
+	/* KDBG (2026-08-14): first probe runs before the pmsg console
+	 * registers — defer once so the real attempt is visible. */
+	static bool kdbg_defer_once = true;
+
+	pr_info("KDBG-SDERSC: probe enter %s\n", dev_name(&pdev->dev));
+	if (kdbg_defer_once) {
+		kdbg_defer_once = false;
+		pr_info("KDBG-SDERSC: first call -> -EPROBE_DEFER for pmsg visibility\n");
+		return -EPROBE_DEFER;
+	}
 
 	if (counter >= MAX_RSC_COUNT) {
 		pr_err("sde rsc supports probe till MAX_RSC_COUNT=%d devices\n",
@@ -1551,9 +1561,14 @@ static int sde_rsc_probe(struct platform_device *pdev)
 
 	rsc->fs = devm_regulator_get(&pdev->dev, "vdd");
 	if (IS_ERR_OR_NULL(rsc->fs)) {
+		/* PORT-FIX (2026-08-14): the frozen 4.19 DT points vdd-supply
+		 * at the standalone qcom,gdsc@af03000 node ("mdss_core_gdsc"),
+		 * which has no matching 5.15 driver. In 5.15 that GDSC lives
+		 * inside dispcc and is voted through the dispcc clocks that
+		 * dsi_ctrl/dsi_phy enable — treat the missing "vdd" as optional
+		 * instead of fake-succeeding without component_add. */
 		rsc->fs = NULL;
-		pr_err("unable to get regulator\n");
-		goto sde_rsc_fail;
+		pr_warn("sde rsc: vdd regulator not found, continuing without it\n");
 	}
 
 	if (rsc->version >= SDE_RSC_REV_3)
@@ -1565,21 +1580,25 @@ static int sde_rsc_probe(struct platform_device *pdev)
 		goto sde_rsc_fail;
 	}
 
-	ret = regulator_enable(rsc->fs);
-	if (ret) {
-		pr_err("sde rsc: fs on failed ret:%d\n", ret);
-		goto sde_rsc_fail;
+	if (rsc->fs) {
+		ret = regulator_enable(rsc->fs);
+		if (ret) {
+			pr_err("sde rsc: fs on failed ret:%d\n", ret);
+			goto sde_rsc_fail;
+		}
+		rsc->sw_fs_enabled = true;
 	}
-
-	rsc->sw_fs_enabled = true;
 
 	ret = sde_rsc_resource_enable(rsc);
 	if (ret < 0) {
 		pr_err("failed to enable sde rsc power resources rc:%d\n", ret);
 		goto sde_rsc_fail;
 	}
+	pr_info("KDBG-SDERSC: resource_enable ok\n");
 
-	if (sde_rsc_timer_calculate(rsc, NULL, SDE_RSC_IDLE_STATE))
+	ret = sde_rsc_timer_calculate(rsc, NULL, SDE_RSC_IDLE_STATE);
+	pr_info("KDBG-SDERSC: timer_calculate ret=%d\n", ret);
+	if (ret)
 		goto sde_rsc_fail;
 
 	sde_rsc_resource_disable(rsc);
@@ -1606,6 +1625,7 @@ static int sde_rsc_probe(struct platform_device *pdev)
 	return ret;
 
 sde_rsc_fail:
+	pr_info("KDBG-SDERSC: FAIL path, ret=%d\n", ret);
 	sde_rsc_deinit(pdev, rsc);
 rsc_alloc_fail:
 	return ret;

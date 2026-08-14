@@ -21,6 +21,7 @@ struct qcom_cc {
 	struct qcom_reset_controller reset;
 	struct clk_regmap **rclks;
 	size_t num_rclks;
+	const struct qcom_cc_desc *desc; /* PORT-FIX(2026-08-14) */
 };
 
 const
@@ -228,6 +229,16 @@ static struct clk_hw *qcom_cc_clk_hw_get(struct of_phandle_args *clkspec,
 	struct qcom_cc *cc = data;
 	unsigned int idx = clkspec->args[0];
 
+	/* PORT-FIX(2026-08-14): frozen 4.19 DTs use pre-EDP dispcc clock
+	 * numbering — apply the per-CC remap when provided. */
+	if (cc->desc && cc->desc->clk_idx_remap) {
+		unsigned int remapped = cc->desc->clk_idx_remap(idx);
+
+		if (remapped == UINT_MAX)
+			return ERR_PTR(-ENOENT);
+		idx = remapped;
+	}
+
 	if (idx >= cc->num_rclks) {
 		pr_err("%s: invalid index %u\n", __func__, idx);
 		return ERR_PTR(-EINVAL);
@@ -283,6 +294,7 @@ int qcom_cc_really_probe(struct platform_device *pdev,
 
 	cc->rclks = rclks;
 	cc->num_rclks = num_clks;
+	cc->desc = desc; /* PORT-FIX(2026-08-14): for clk_idx_remap */
 
 	qcom_cc_drop_protected(dev, cc);
 

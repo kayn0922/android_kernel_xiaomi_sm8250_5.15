@@ -1913,6 +1913,9 @@ static const struct of_device_id arm_smmu_of_match[] = {
 	{ .compatible = "cavium,smmu-v2", .data = &cavium_smmuv2 },
 	{ .compatible = "nvidia,smmu-500", .data = &arm_mmu500 },
 	{ .compatible = "qcom,smmu-v2", .data = &qcom_smmuv2 },
+	/* PORT-FIX(2026-08-14): frozen 4.19 DT (umi) uses the qcom
+	 * downstream name for the sm8250 MMU-500 apps smmu. */
+	{ .compatible = "qcom,qsmmu-v500", .data = &arm_mmu500 },
 	{ },
 };
 MODULE_DEVICE_TABLE(of, arm_smmu_of_match);
@@ -2191,7 +2194,12 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, smmu);
-	arm_smmu_device_reset(smmu);
+	/* PORT-FIX(2026-08-14): let implementations skip the global reset
+	 * (frozen 4.19 firmware pre-programs the SMMU, see arm-smmu-qcom.c) */
+	if (smmu->impl && smmu->impl->reset)
+		smmu->impl->reset(smmu);
+	else
+		arm_smmu_device_reset(smmu);
 	arm_smmu_test_smr_masks(smmu);
 
 	/*

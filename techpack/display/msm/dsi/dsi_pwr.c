@@ -132,6 +132,12 @@ static int dsi_pwr_enable_vregs(struct dsi_regulator_info *regs, bool enable)
 	if (enable) {
 		for (i = 0; i < regs->count; i++) {
 			vreg = &regs->vregs[i];
+			/* PORT-FIX(2026-08-14): vrm-style regulators
+			 * (pm8150_l14 等)无 5.15 驱动,get 失败后 vreg 为
+			 * NULL —— 电源轨由 bootloader 的 RPMh proxy 票
+			 * 保持开启,跳过即可(4.19 依赖 dummy 回退同语义)。 */
+			if (!vreg->vreg)
+				continue;
 			pre_on_ms = vreg->pre_on_sleep;
 			post_on_ms = vreg->post_on_sleep;
 
@@ -172,6 +178,9 @@ static int dsi_pwr_enable_vregs(struct dsi_regulator_info *regs, bool enable)
 	} else {
 		for (i = (regs->count - 1); i >= 0; i--) {
 			vreg = &regs->vregs[i];
+			/* PORT-FIX(2026-08-14): skip NULL vregs,同上 */
+			if (!vreg->vreg)
+				continue;
 			pre_off_ms = vreg->pre_off_sleep;
 			post_off_ms = vreg->post_off_sleep;
 
@@ -206,6 +215,9 @@ error_disable_voltage:
 error:
 	for (i--; i >= 0; i--) {
 		vreg = &regs->vregs[i];
+		/* PORT-FIX(2026-08-14): skip NULL vregs,同上 */
+		if (!vreg->vreg)
+			continue;
 		pre_off_ms = vreg->pre_off_sleep;
 		post_off_ms = vreg->post_off_sleep;
 

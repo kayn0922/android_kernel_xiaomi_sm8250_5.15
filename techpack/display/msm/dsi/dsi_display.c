@@ -5429,6 +5429,10 @@ static int dsi_display_init(struct dsi_display *display)
 	rc = component_add(&pdev->dev, &dsi_display_comp_ops);
 	if (rc)
 		DSI_ERR("component add failed, rc=%d\n", rc);
+	/* KDBG (2026-08-14): component_add success was DSI_DEBUG-only;
+	 * the master bind never fired and this is one of the suspected
+	 * missing links — log it. */
+	pr_info("KDBG-DSI: component_add rc=%d (%s)\n", rc, display->name);
 
 	DSI_DEBUG("component add success: %s\n", display->name);
 end:

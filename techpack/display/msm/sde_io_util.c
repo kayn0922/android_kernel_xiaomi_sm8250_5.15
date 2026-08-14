@@ -153,11 +153,19 @@ int msm_dss_config_vreg(struct device *dev, struct dss_vreg *in_vreg,
 			 * 抽出非零值 → 假失败。改 IS_ERR 判断。 */
 			if (IS_ERR(curr_vreg->vreg)) {
 				rc = PTR_ERR(curr_vreg->vreg);
-				DEV_ERR("%pS->%s: %s get failed. rc=%d\n",
+				/* PORT-FIX(2026-08-14): frozen 4.19 DT points
+				 * several display supplies (mmcx/vdd) at
+				 * standalone qcom,gdsc@* nodes with no 5.15
+				 * driver; those rails are voted through the
+				 * dispcc clocks instead. Treat a missing
+				 * regulator as optional, not fatal. */
+				DEV_WARN("%pS->%s: %s get failed rc=%d, "
+					 "continuing without it\n",
 					 __builtin_return_address(0), __func__,
 					 curr_vreg->vreg_name, rc);
 				curr_vreg->vreg = NULL;
-				goto vreg_get_fail;
+				rc = 0;
+				continue;
 			}
 			type = (regulator_count_voltages(curr_vreg->vreg) > 0)
 					? DSS_REG_LDO : DSS_REG_VS;
@@ -201,9 +209,11 @@ vreg_set_voltage_fail:
 	regulator_put(curr_vreg->vreg);
 	curr_vreg->vreg = NULL;
 
-vreg_get_fail:
 	for (i--; i >= 0; i--) {
 		curr_vreg = &in_vreg[i];
+		/* PORT-FIX(2026-08-14): optional vregs may be NULL */
+		if (!curr_vreg->vreg)
+			continue;
 		type = (regulator_count_voltages(curr_vreg->vreg) > 0)
 			? DSS_REG_LDO : DSS_REG_VS;
 		goto vreg_unconfig;
@@ -240,6 +250,10 @@ int msm_dss_enable_vreg(struct dss_vreg *in_vreg, int num_vreg, int enable)
 
 	if (enable) {
 		for (i = 0; i < num_vreg; i++) {
+			/* PORT-FIX(2026-08-14): optional vreg (missing
+			 * regulator) — skip, see msm_dss_config_vreg */
+			if (!in_vreg[i].vreg)
+				continue;
 			/* PORT-FIX(2026-08-14): PTR_RET -> PTR_ERR 机械替换
 			 * 同 151 行 —— 有效 regulator 指针被抽出非零值 */
 			if (IS_ERR(in_vreg[i].vreg)) {
@@ -277,6 +291,8 @@ int msm_dss_enable_vreg(struct dss_vreg *in_vreg, int num_vreg, int enable)
 		}
 	} else {
 		for (i = num_vreg-1; i >= 0; i--) {
+			if (!in_vreg[i].vreg)
+				continue;
 			if (msm_dss_is_hw_controlled(in_vreg[i]))
 				continue;
 
@@ -298,6 +314,8 @@ disable_vreg:
 
 vreg_set_opt_mode_fail:
 	for (i--; i >= 0; i--) {
+		if (!in_vreg[i].vreg)
+			continue;
 		if (in_vreg[i].pre_off_sleep)
 			usleep_range(in_vreg[i].pre_off_sleep * 1000,
 				(in_vreg[i].pre_off_sleep * 1000) + 10);

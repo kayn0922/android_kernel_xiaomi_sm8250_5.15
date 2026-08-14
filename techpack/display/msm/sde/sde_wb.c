@@ -735,6 +735,16 @@ static int sde_wb_probe(struct platform_device *pdev)
 {
 	struct sde_wb_device *wb_dev;
 	int ret;
+	/* KDBG (2026-08-14): first probe runs before the pmsg console
+	 * registers — defer once so the real attempt is visible. */
+	static bool kdbg_defer_once = true;
+
+	pr_info("KDBG-SDEWB: probe enter %s\n", dev_name(&pdev->dev));
+	if (kdbg_defer_once) {
+		kdbg_defer_once = false;
+		pr_info("KDBG-SDEWB: first call -> -EPROBE_DEFER for pmsg visibility\n");
+		return -EPROBE_DEFER;
+	}
 
 	wb_dev = devm_kzalloc(&pdev->dev, sizeof(*wb_dev), GFP_KERNEL);
 	if (!wb_dev)

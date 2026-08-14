@@ -227,22 +227,22 @@ static int dsi_panel_vreg_get(struct dsi_panel *panel)
 					  panel->power_info.vregs[i].vreg_name);
 		/* PORT-FIX(2026-08-14): 4.19 用 PTR_RET;PTR_ERR 机械替换把
 		 * 成功的 regulator 指针抽出非零值 → panel 假失败(同
-		 * dsi_phy.c 2026-08-13 一案的姊妹现场)。 */
+		 * dsi_phy.c 2026-08-13 一案的姊妹现场)。
+		 * PORT-FIX(2026-08-14): vddio 指向 pm8150_l14 等
+		 * "qcom,rpmh-vrm-regulator" 节点 —— 4.19/5.15 都没有
+		 * 该兼容串的驱动(4.19 靠 dummy 回退成功)。这些电源轨
+		 * 由 bootloader 的 RPMh proxy 票保持开启,内核拿不到
+		 * regulator 就跳过,与 sde_rsc/sde_io_util 的 vreg 可选
+		 * 化同一策略。dsi_pwr_enable_vregs 已做 NULL 防护。 */
 		if (IS_ERR(vreg)) {
-			rc = PTR_ERR(vreg);
-			DSI_ERR("failed to get %s regulator\n",
-			       panel->power_info.vregs[i].vreg_name);
-			goto error_put;
+			DSI_WARN("failed to get %s regulator, continuing "
+				 "without it\n",
+				 panel->power_info.vregs[i].vreg_name);
+			vreg = NULL;
 		}
 		panel->power_info.vregs[i].vreg = vreg;
 	}
 
-	return rc;
-error_put:
-	for (i = i - 1; i >= 0; i--) {
-		devm_regulator_put(panel->power_info.vregs[i].vreg);
-		panel->power_info.vregs[i].vreg = NULL;
-	}
 	return rc;
 }
 
@@ -251,8 +251,11 @@ static int dsi_panel_vreg_put(struct dsi_panel *panel)
 	int rc = 0;
 	int i;
 
-	for (i = panel->power_info.count - 1; i >= 0; i--)
-		devm_regulator_put(panel->power_info.vregs[i].vreg);
+	for (i = panel->power_info.count - 1; i >= 0; i--) {
+		/* PORT-FIX(2026-08-14): vreg 可能为 NULL(见 vreg_get) */
+		if (panel->power_info.vregs[i].vreg)
+			devm_regulator_put(panel->power_info.vregs[i].vreg);
+	}
 
 	return rc;
 }

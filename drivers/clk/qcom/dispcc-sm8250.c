@@ -1213,6 +1213,23 @@ static const struct regmap_config disp_cc_sm8250_regmap_config = {
 	.fast_io	= true,
 };
 
+/*
+ * PORT-FIX (2026-08-14): the frozen 4.19 DT numbers dispcc clocks with the
+ * pre-EDP layout: 0-27 identical to 5.15; 4.19 28-37 = EDP block (unused by
+ * the DT, maps to 5.15 48-56); 4.19 38-57 = 5.15 28-47 (-10); 4.19 58-60
+ * (SLEEP/SLEEP_SRC/XO) have no 5.15 entry and are unused by the DT.
+ */
+static unsigned int disp_cc_sm8250_clk_idx_remap(unsigned int idx)
+{
+	if (idx >= 58)
+		return UINT_MAX;	/* 4.19 SLEEP_CLK/SRC, XO — 无对应 */
+	if (idx >= 38)
+		return idx - 10;
+	if (idx >= 28)
+		return idx + 20;	/* EDP 段(冻结 DT 未引用) */
+	return idx;
+}
+
 static const struct qcom_cc_desc disp_cc_sm8250_desc = {
 	.config = &disp_cc_sm8250_regmap_config,
 	.clks = disp_cc_sm8250_clocks,
@@ -1221,6 +1238,7 @@ static const struct qcom_cc_desc disp_cc_sm8250_desc = {
 	.num_resets = ARRAY_SIZE(disp_cc_sm8250_resets),
 	.gdscs = disp_cc_sm8250_gdscs,
 	.num_gdscs = ARRAY_SIZE(disp_cc_sm8250_gdscs),
+	.clk_idx_remap = disp_cc_sm8250_clk_idx_remap,
 };
 
 static const struct of_device_id disp_cc_sm8250_match_table[] = {

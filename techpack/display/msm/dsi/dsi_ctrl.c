@@ -244,6 +244,9 @@ static int dsi_ctrl_debugfs_init(struct dsi_ctrl *dsi_ctrl,
 	}
 
 	dsi_ctrl->debugfs_root = dir;
+	DSI_CTRL_INFO(dsi_ctrl, "PORT-FIX: debugfs_root=%px d_inode=%px name=%s parent=%s\n",
+			dir, dir->d_inode, dir->d_name.name,
+			parent ? (const char *)parent->d_name.name : "(null)");
 
 	snprintf(dbg_name, DSI_DEBUG_NAME_LEN, "dsi%d_ctrl",
 						dsi_ctrl->cell_index);
@@ -257,7 +260,24 @@ error:
 
 static int dsi_ctrl_debugfs_deinit(struct dsi_ctrl *dsi_ctrl)
 {
-	debugfs_remove(dsi_ctrl->debugfs_root);
+	/* PORT-FIX (2026-08-14): make idempotent and negative-dentry safe —
+	 * the bind error path can reach deinit more than once, and a
+	 * debugfs_remove on an invalidated (d_inode=NULL) dentry oopses in
+	 * simple_recursive_removal (round-2d/2e). */
+	if (!IS_ERR_OR_NULL(dsi_ctrl->debugfs_root)) {
+		struct dentry *d = dsi_ctrl->debugfs_root;
+
+		DSI_CTRL_INFO(dsi_ctrl,
+			"PORT-FIX: debugfs_deinit root=%px d_inode=%px positive=%d name=%s\n",
+			d, d->d_inode, d_is_positive(d), d->d_name.name);
+		if (d_is_positive(d)) {
+			debugfs_remove(d);
+		} else {
+			DSI_CTRL_ERR(dsi_ctrl,
+				"PORT-FIX: skipping remove of negative dentry %px\n", d);
+		}
+		dsi_ctrl->debugfs_root = NULL;
+	}
 	return 0;
 }
 #else
