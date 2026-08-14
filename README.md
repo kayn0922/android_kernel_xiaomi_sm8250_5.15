@@ -1,150 +1,66 @@
-# How do I submit patches to Android Common Kernels
+# android_kernel_xiaomi_sm8250_5.15
 
-1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.
-   These patches will be merged automatically in the corresponding common kernels. If the patch is already
-   in upstream Linux, post a backport of the patch that conforms to the patch requirements below.
-   - Do not send patches upstream that contain only symbol exports. To be considered for upstream Linux,
-additions of `EXPORT_SYMBOL_GPL()` require an in-tree modular driver that uses the symbol -- so include
-the new driver or changes to an existing driver in the same patchset as the export.
-   - When sending patches upstream, the commit message must contain a clear case for why the patch
-is needed and beneficial to the community. Enabling out-of-tree drivers or functionality is not
-not a persuasive case.
+小米 10 (umi) 的 **5.15 GKI 内核移植**,跑 LineageOS 23.2 (Android 16) 用户态。
 
-2. LESS GOOD: Develop your patches out-of-tree (from an upstream Linux point-of-view). Unless these are
-   fixing an Android-specific bug, these are very unlikely to be accepted unless they have been
-   coordinated with kernel-team@android.com. If you want to proceed, post a patch that conforms to the
-   patch requirements below.
+- 基线:android-gs-akita-5.15-android15 GKI 内核(b3806421821c)
+- 目标设备:umi / SM8250 (kona),LOS 23.2 官方包(lineage-23.2 分支用户态)
+- 许可证:**GPL-2.0**(内核代码,含用户态头文件的 syscall 例外)
 
-# Common Kernel patch requirements
+## 当前状态(2026-08-14)
 
-- All patches must conform to the Linux kernel coding standards and pass `scripts/checkpatch.pl`
-- Patches shall not break gki_defconfig or allmodconfig builds for arm, arm64, x86, x86_64 architectures
-(see  https://source.android.com/setup/build/building-kernels)
-- If the patch is not merged from an upstream branch, the subject must be tagged with the type of patch:
-`UPSTREAM:`, `BACKPORT:`, `FROMGIT:`, `FROMLIST:`, or `ANDROID:`.
-- All patches must have a `Change-Id:` tag (see https://gerrit-review.googlesource.com/Documentation/user-changeid.html)
-- If an Android bug has been assigned, there must be a `Bug:` tag.
-- All patches must have a `Signed-off-by:` tag by the author and the submitter
+| 模块 | 状态 |
+|---|---|
+| 启动 | ✅ 内核 + init 全流程(~17s 到 userdata 阶段) |
+| 显示 | ✅ msm_drm 完全初始化,cont_splash 接管屏幕(032fe61a19df) |
+| SP (spss) | ✅ 固件复活:rproc attach + SSR 链全通,SP 发布 spss_addr(baa8a8c91d0a) |
+| SP 应用层 | ⚠️ 指纹 HAL 的 SP 往返 SMC 卡死(SPU_READY 事件/qsee-irq 桥待查) |
+| FBE / zygote | ⏳ 待 vendor 重打包(fstab v2 等);官方 vendor 下 userdata FBE 必失败 |
 
-Additional requirements are listed below based on patch type
+## 构建
 
-## Requirements for backports from mainline Linux: `UPSTREAM:`, `BACKPORT:`
-
-- If the patch is a cherry-pick from Linux mainline with no changes at all
-    - tag the patch subject with `UPSTREAM:`.
-    - add upstream commit information with a `(cherry picked from commit ...)` line
-    - Example:
-        - if the upstream commit message is
-```
-        important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        UPSTREAM: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```sh
+# ⚠️ 必须带 ARCH=arm64(裸 make 会用宿主 x86 配置重写 .config,丢掉 195 个配置)
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kona-gki_defconfig
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) KCFLAGS+="-Wno-format"
+# 产物:arch/arm64/boot/Image.gz
 ```
 
-- If the patch requires any changes from the upstream version, tag the patch with `BACKPORT:`
-instead of `UPSTREAM:`.
-    - use the same tags as `UPSTREAM:`
-    - add comments about the changes under the `(cherry picked from commit ...)` line
-    - Example:
-```
-        BACKPORT: important patch from upstream
+工具链:GCC 16.1(aarch64-linux-gnu-gcc)。.config 若损坏,唯一可靠恢复源是 Image.gz 的 IKCONFIG:
 
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        [joe: Resolved minor conflict in drivers/foo/bar.c ]
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```sh
+scripts/extract-ikconfig arch/arm64/boot/Image.gz > .config
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 ```
 
-## Requirements for other backports: `FROMGIT:`, `FROMLIST:`,
+## 刷机(冻结 DT 模型)
 
-- If the patch has been merged into an upstream maintainer tree, but has not yet
-been merged into Linux mainline
-    - tag the patch subject with `FROMGIT:`
-    - add info on where the patch came from as `(cherry picked from commit <sha1> <repo> <branch>)`. This
-must be a stable maintainer branch (not rebased, so don't use `linux-next` for example).
-    - if changes were required, use `BACKPORT: FROMGIT:`
-    - Example:
-        - if the commit message in the maintainer tree is
-```
-        important patch from upstream
+**核心原则:DT 不可重编。** 设备使用官方 LOS boot 镜像里自带的 dtb(md5 `b33831f8`,4.19 编号体系)+ dtbo 分区里自制的 v23 overlay。自编 dtb 的 phandle 体系与 dtbo fixup 不兼容,会卡 fastboot。所有 DT 差异都在内核侧做兼容(PORT-FIX 注释)。
 
-        This is the detailed description of the important patch
+刷机材料(不进本仓库,在 `/home/publicwy_ext/port_flash/`):
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        FROMGIT: important patch from upstream
+| 文件 | 用途 |
+|---|---|
+| `backup_umi/` | 官方 boot/dtbo/recovery 备份(dtb 源!) |
+| `boot_base_perm.img` | magiskboot repack 基底 —— **必须用它!** cmdline 含 `deferred_probe_timeout=5 androidboot.selinux=permissive`,缺失时 deferred probe 波永不触发,显示/USB 全静默 |
+| `dtbo_v23.img` + `overlay_v23_phyfix.dts` + `make_kona_dtbo.py` | 当前 dtbo 及其重建配方 |
+| `kona-xiaomi-umi.dts` | 运行时 DT 参考镜像(官方 dtb + v23 overlay 合并,带符号表) |
 
-        This is the detailed description of the important patch
+流程(设备端 ARM magiskboot,host x86 版 repack 会卡 ABL):
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        (cherry picked from commit 878a2fd9de10b03d11d2f622250285c7e63deace
-         https://git.kernel.org/pub/scm/linux/kernel/git/foo/bar.git test-branch)
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```sh
+adb push magiskboot boot_base_perm.img Image.gz dtbo_v23.img /tmp/
+adb shell 'cd /tmp && ./magiskboot unpack boot_base_perm.img && \
+  md5sum dtb   # 必须 = b33831f8be58b3a62427d837fe2a18a1
+  cp Image.gz kernel && ./magiskboot repack boot_base_perm.img && \
+  dd if=new-boot.img of=/dev/block/bootdevice/by-name/boot bs=1M && \
+  dd if=dtbo_v23.img of=/dev/block/bootdevice/by-name/dtbo bs=1M && sync'
 ```
 
+日志:pmsg 经 TWRP `/sys/fs/pstore/pmsg-ramoops-0` 拉取;**warm reboot 保日志,长按电源硬关机丢 DDR**。TWRP 每次重启 /tmp 清空、system 挂载会在两次 adb 调用间掉,单条命令内完成 mount+操作。
 
-- If the patch has been submitted to LKML, but not accepted into any maintainer tree
-    - tag the patch subject with `FROMLIST:`
-    - add a `Link:` tag with a link to the submittal on lore.kernel.org
-    - add a `Bug:` tag with the Android bug (required for patches not accepted into
-a maintainer tree)
-    - if changes were required, use `BACKPORT: FROMLIST:`
-    - Example:
-```
-        FROMLIST: important patch from upstream
+## 移植约定
 
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Link: https://lore.kernel.org/lkml/20190619171517.GA17557@someone.com/
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-## Requirements for Android-specific patches: `ANDROID:`
-
-- If the patch is fixing a bug to Android-specific code
-    - tag the patch subject with `ANDROID:`
-    - add a `Fixes:` tag that cites the patch with the bug
-    - Example:
-```
-        ANDROID: fix android-specific bug in foobar.c
-
-        This is the detailed description of the important fix
-
-        Fixes: 1234abcd2468 ("foobar: add cool feature")
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If the patch is a new feature
-    - tag the patch subject with `ANDROID:`
-    - add a `Bug:` tag with the Android bug (required for android-specific features)
-
+- 所有为冻结 4.19 DT 做的兼容改动带 **`PORT-FIX` / `PORT-FIX(日期)`** 注释
+- 缺失的 DT 资源(regulator/IRQ/rproc-handle 等)一律「可选化 + 降级」,不让 probe 死
+- 调试插桩带 `KDBG-` 前缀;SP 探针在 `drivers/soc/qcom/spss_utils.c`(early/late/t+10s + 0xffc00000 链式捕获)
+- 详细案情见 [PORT_GUIDE.md](PORT_GUIDE.md)

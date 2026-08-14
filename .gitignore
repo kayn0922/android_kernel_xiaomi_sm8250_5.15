@@ -178,3 +178,12 @@ overlay_*_display_on.dts.bak
 /pmsg_*.log
 /console_*.log
 /err
+
+# Port flash materials (kept out of the repo; see README)
+*.img
+*.zip
+*.log
+pmsg_device_*
+console_*
+PORT_SAVE_*/
+ramoops_logs/
