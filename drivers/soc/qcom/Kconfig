@@ -239,6 +239,16 @@ config QCOM_SMCINVOKE
 	  /dev/smcinvoke ioctls (INVOKE/ACCEPT/SERVER) plus kernel APIs used
 	  by qteeconnector and TAs (keymaster64 etc).
 
+config QSEE_IPC_IRQ_BRIDGE
+	bool "QSEE IPC IRQ bridge (SP->TZ completion relay)"
+	depends on ARM64 && QCOM_QSEE_IRQ
+	help
+	  Exposes /dev/qsee_ipc_irq_spss: user space (ssgtzd) polls this
+	  device to learn when the secure processor asserts its IPC IRQ, and
+	  relays the notification into TZ. Without it, TZCom requests that
+	  TZ dispatches to the SP block forever in EL3 waiting for a
+	  completion interrupt that is never relayed.
+
 config MSM_SPCOM
 	tristate "Qualcomm Secure Processor Communication (SPCOM) driver"
 	help

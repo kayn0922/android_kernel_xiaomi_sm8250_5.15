@@ -2271,12 +2271,15 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 		/* restore signal mask */
 		sigprocmask(SIG_SETMASK, &old_sigset, NULL);
 		if (rc == -ETIMEDOUT) {
-			pr_err("listener timeout, cleaning listener state\n");
+			/* PORT-FIX(2026-08-15): the timeout must not break the TZ
+			 * side of the protocol — do not zero the sglistinfo the TZ
+			 * may still reference, do not release listener_in_use and
+			 * do not wake blocked apps into a CONTINUE_BLOCKED_REQUEST
+			 * (the TZ would desync and later SMCs hang in EL3). Just
+			 * clear the flags and bail. */
+			pr_err("listener timeout, clearing resp flags\n");
 			qseecom.send_resp_flag = 0;
 			ptr_svc->send_resp_flag = 0;
-			ptr_svc->listener_in_use = false;
-			__qseecom_clean_listener_sglistinfo(ptr_svc);
-			wake_up_interruptible(&ptr_svc->listener_block_app_wq);
 			goto exit;
 		}
 		if (data->abort || ptr_svc->abort) {
@@ -2641,10 +2644,9 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 		/* restore signal mask */
 		sigprocmask(SIG_SETMASK, &old_sigset, NULL);
 		if (rc == -ETIMEDOUT) {
-			pr_err("listener timeout, cleaning listener state\n");
-			ptr_svc->listener_in_use = false;
-			__qseecom_clean_listener_sglistinfo(ptr_svc);
-			wake_up_interruptible(&ptr_svc->listener_block_app_wq);
+			/* PORT-FIX(2026-08-15): see the non-reentrancy path — do
+			 * not break the TZ-side protocol on timeout. */
+			pr_err("listener timeout, clearing resp flags\n");
 			goto exit;
 		}
 		if (data->abort || ptr_svc->abort) {

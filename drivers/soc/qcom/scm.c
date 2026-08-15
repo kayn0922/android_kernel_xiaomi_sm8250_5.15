@@ -258,9 +258,6 @@ bool is_scm_armv8(void)
 			scm_version = SCM_ARMV8_32;
 	} else {
 		scm_version_mask = SMC64_MASK;
-		/* #162 experiment: force SMC32 transport */
-		scm_version = SCM_ARMV8_32;
-		scm_version_mask = 0;
 	}
 
 	pr_debug("scm_call: scm version is %x, mask is %x\n", scm_version,
@@ -315,6 +312,7 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 {
 	int arglen = desc->arginfo & 0xf;
 	int ret, retry_count = 0;
+	bool force_smc32;
 	u64 x0;
 
 	if (unlikely(!is_scm_armv8()))
@@ -324,13 +322,6 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 	if (ret)
 		return ret;
 
-	/* 5.15 port fix (#239): the 4.19 path encodes x0 as
-	 * ARM_SMCCC_CALL_VAL(STD_CALL, SMC_64, SIP_OWNER, fn) — the SMC64
-	 * convention bit (31) is SET. Our legacy calls only set bit 30
-	 * (SMC64_MASK), so the TZ handles them as SMC32 — a different
-	 * arg/response path that races on listener registration. The
-	 * mainline qcom_scm probe reports "smc arm 64" — the TZ supports
-	 * the SMC64 convention; use it. */
 	/* 5.15 port fix (#246): PIL (pas) calls — SPSS pas_init_image/
 	 * mem_setup/auth_and_reset all return -EINVAL with the SMC64 bit
 	 * set; this TZ expects the SMC32 convention for the PIL service.
@@ -338,11 +329,19 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 	 * (0x32000000, e.g. the 0x32000206 listener-register) decode to
 	 * the same svc byte (0x02) and MUST keep the SMC64 bit — else the
 	 * listener-registration race (5-15% TZ wedge) comes back. Gate the
-	 * SMC32 fallback on the SIP prefix. */
-	if ((fn_id & 0xFF000000) == 0x02000000 && SCM_SVC_ID(fn_id) == 0x02)
-		x0 = fn_id | scm_version_mask;
-	else
-		x0 = fn_id | scm_version_mask | 0x80000000;
+	 * SMC32 fallback on the SIP prefix.
+	 *
+	 * PORT-FIX(2026-08-15, 4.19-faithful): everything else uses the
+	 * plain SMC64 convention x0 = fn | SMC64_MASK — no 0x80000000.
+	 * In QTI's ABI bit31 is SMC_ATOMIC_MASK (scm_call2_atomic); forcing
+	 * it on every call makes the TZ treat QSEEOS/smcinvoke requests as
+	 * atomic — its atomic path must not block, so anything that needs a
+	 * blocking wait inside TZ (e.g. TZCom dispatch to the SP app loader)
+	 * stalls and eventually never returns. 4.19 sent ssgtzd's invokes as
+	 * plain SMC64 without bit31 and they completed. */
+	force_smc32 = ((fn_id & 0xFF000000) == 0x02000000 &&
+		       SCM_SVC_ID(fn_id) == 0x02);
+	x0 = fn_id | (force_smc32 ? 0 : scm_version_mask);
 
 	do {
 		mutex_lock(&scm_lock);
@@ -352,23 +351,18 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 
 		desc->ret[0] = desc->ret[1] = desc->ret[2] = 0;
 
-		if (scm_version == SCM_ARMV8_64) {
-			/* 5.15 port fix (#238): listener-reg SCMs take the raw
-			 * asm path (never wedges TZ); everything else uses
-			 * arm_smccc_smc() (correct responses). */
-			if (IS_LISTENER_REG_FN(fn_id))
-				ret = __scm_call_armv8_64_raw(x0, desc->arginfo,
-						  desc->args[0], desc->args[1],
-						  desc->args[2], desc->x5,
-						  &desc->ret[0], &desc->ret[1],
-						  &desc->ret[2]);
-			else
-				ret = __scm_call_armv8_64(x0, desc->arginfo,
-						  desc->args[0], desc->args[1],
-						  desc->args[2], desc->x5,
-						  &desc->ret[0], &desc->ret[1],
-						  &desc->ret[2]);
-		}
+		/* PORT-FIX(2026-08-15, 4.19-faithful): the SMC64 path uses the
+		 * raw-asm transport for ALL calls — exactly what the 4.19
+		 * legacy scm did. arm_smccc_smc() here is what wedged the TZ
+		 * on the listener-reg SCMs (fix #238 special-cased just that
+		 * one fn; with the 4.19 encoding the raw asm is safe for all).
+		 * PIL stays on the 32-bit transport. */
+		if (!force_smc32 && scm_version == SCM_ARMV8_64)
+			ret = __scm_call_armv8_64_raw(x0, desc->arginfo,
+					  desc->args[0], desc->args[1],
+					  desc->args[2], desc->x5,
+					  &desc->ret[0], &desc->ret[1],
+					  &desc->ret[2]);
 		else
 			ret = __scm_call_armv8_32(x0, desc->arginfo,
 						  desc->args[0], desc->args[1],

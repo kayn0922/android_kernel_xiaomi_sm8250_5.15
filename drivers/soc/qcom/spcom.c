@@ -676,9 +676,7 @@ static int spcom_local_powerup_after_fota(const struct subsys_desc *subsys)
  */
 static int spcom_handle_restart_sp_command(void *cmd_buf, int cmd_size)
 {
-	void *subsystem_get_retval = NULL;
 	struct spcom_user_restart_sp_command *cmd = cmd_buf;
-	struct subsys_desc *desc_p = NULL;
 
 	if (!cmd) {
 		pr_err("NULL cmd_buf\n");
@@ -691,58 +689,35 @@ static int spcom_handle_restart_sp_command(void *cmd_buf, int cmd_size)
 		return -EINVAL;
 	}
 
-	pr_debug("restart - PIL FW loading initiated: preloaded=%d\n",
+	pr_info("restart - PIL FW loading initiated: preloaded=%d\n",
 		cmd->arg);
 
+	/*
+	 * 5.15 port: the 4.19 path swaps the PIL subsys powerup function
+	 * for spcom_local_powerup() and lets the subsystem_restart framework
+	 * drive it. That framework does not exist here (find_subsys_device/
+	 * subsystem_get are NULL stubs), so the user-space RESTART_SP
+	 * (preloaded=1, issued by the keymaster HAL chain via libspcom:
+	 * libkeymasterdeviceutils -> spcom_restart_sp_subsystem) never wrote
+	 * the SP SW_INIT_DONE doorbell (0x1881020 bit24|25) and the SP's
+	 * 2nd phase (app layer / TZCom SP endpoint) never comes up. The SP
+	 * is
+	 * already loaded by UEFI — just do what the swapped-in powerup did:
+	 * write the doorbell directly. The probe-time write may have fired
+	 * before the SP was listening, so this re-assert is intentional.
+	 */
 	if (cmd->arg) {
-		subsystem_get_retval = find_subsys_device("spss");
-		if (!subsystem_get_retval) {
-			pr_err("restart - no device\n");
-			return -ENODEV;
-		}
-
-		desc_p = *(struct subsys_desc **)subsystem_get_retval;
-		if (!desc_p) {
-			pr_err("restart - no device\n");
-			return -ENODEV;
-		}
-
-		pr_debug("restart - Name: %s FW name: %s Depends on: %s\n",
-			desc_p->name, desc_p->fw_name, desc_p->pon_depends_on);
-		desc_powerup = desc_p->powerup;
-		/**
-		 * Overwrite the subsys PIL powerup function with an spcom
-		 * internal function which causes PIL to skip calling the
-		 * PIL boot function. This is done because SP is already
-		 * loaded in UEFI state and we do not want PIL to start
-		 * loading the SP again. We still want to let PIL perform
-		 * everything else wrt SP - hence calling the subsystem_get
-		 * API with a spcom internal function that only writes the
-		 * INIT DONE register on behalf of SP. Once done with this,
-		 * we shall reset the PIL subsys power up function so that
-		 * we let the PIL subsys to load/boot SP upon SSR
-		 */
-		desc_p->powerup = spcom_local_powerup;
-	}
-
-	subsystem_get_retval = subsystem_get("spss");
-	if (!subsystem_get_retval) {
-		pr_err("restart - unable to trigger PIL process for FW loading\n");
-		return -EINVAL;
-	}
-
-	if (cmd->arg) {
-
-		/* SPU got firmware update. Don't allow SSR*/
 		if (cmd->is_updated) {
-			desc_p->powerup = spcom_local_powerup_after_fota;
-		} else {
-			/* Reset the PIL subsystem power up function */
-			desc_p->powerup = desc_powerup;
+			/* SPU got firmware update. Don't allow SSR */
+			spcom_local_powerup_after_fota(NULL);
 		}
+		return spcom_local_powerup(NULL);
 	}
-	pr_debug("restart - PIL FW loading process is complete\n");
-	return 0;
+
+	/* preloaded=0: full PIL restart — unsupported without the SSR
+	 * framework; report back instead of pretending */
+	pr_err("restart - full SP restart unsupported (no SSR framework)\n");
+	return -ENODEV;
 }
 
 /**
