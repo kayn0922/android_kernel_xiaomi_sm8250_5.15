@@ -28,8 +28,8 @@
 #define GCC_CPUSS_AHB_POSTDIV_CLK_SRC				18
 #define GCC_CPUSS_DVM_BUS_CLK					19
 #define GCC_CPUSS_RBCPR_CLK					20
-#define GCC_DDRSS_GPU_AXI_CLK					21
-#define GCC_DDRSS_PCIE_SF_TBU_CLK				22
+#define GCC_DDRSS_GPU_AXI_CLK					22
+#define GCC_DDRSS_PCIE_SF_TBU_CLK				21
 #define GCC_DISP_AHB_CLK					23
 #define GCC_DISP_HF_AXI_CLK					24
 #define GCC_DISP_SF_AXI_CLK					25
@@ -44,9 +44,9 @@
 #define GCC_GPU_GPLL0_CLK_SRC					34
 #define GCC_GPU_GPLL0_DIV_CLK_SRC				35
 #define GCC_GPU_IREF_EN						36
-#define GCC_GPU_MEMNOC_GFX_CLK					37
-#define GCC_GPU_SNOC_DVM_GFX_CLK				38
-#define GCC_NPU_AXI_CLK						39
+#define GCC_GPU_MEMNOC_GFX_CLK					38
+#define GCC_GPU_SNOC_DVM_GFX_CLK				39
+#define GCC_NPU_AXI_CLK						37
 #define GCC_NPU_BWMON_AXI_CLK					40
 #define GCC_NPU_BWMON_CFG_AHB_CLK				41
 #define GCC_NPU_CFG_AHB_CLK					42

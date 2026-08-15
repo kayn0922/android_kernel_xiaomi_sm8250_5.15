@@ -13,10 +13,10 @@
 #define GPU_CC_CX_GMU_CLK			3
 #define GPU_CC_CX_SNOC_DVM_CLK			4
 #define GPU_CC_CXO_AON_CLK			5
-#define GPU_CC_CXO_CLK				6
+#define GPU_CC_CXO_CLK				9
 #define GPU_CC_GMU_CLK_SRC			7
 #define GPU_CC_GX_GMU_CLK			8
-#define GPU_CC_PLL1				9
+#define GPU_CC_PLL1					6
 #define GPU_CC_HLOS1_VOTE_GPU_SMMU_CLK		10
 
 /* GPU_CC Resets */
