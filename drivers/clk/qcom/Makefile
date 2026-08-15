@@ -16,6 +16,10 @@ clk-qcom-$(CONFIG_KRAIT_CLOCKS) += clk-krait.o
 clk-qcom-y += clk-hfpll.o
 clk-qcom-y += reset.o
 clk-qcom-$(CONFIG_QCOM_GDSC) += gdsc.o
+# Legacy 4.19-era drivers ported for the sm8250 GPU bringup
+obj-$(CONFIG_QCOM_GDSC_LEGACY) += gdsc_legacy.o gdsc-legacy-regulator.o
+obj-$(CONFIG_QCOM_GPUCC_KONA_LEGACY) += gpucc-kona.o
+obj-$(CONFIG_QCOM_CLK_DUMMY) += clk-dummy.o
 
 # Keep alphabetically sorted by config
 obj-$(CONFIG_APQ_GCC_8084) += gcc-apq8084.o

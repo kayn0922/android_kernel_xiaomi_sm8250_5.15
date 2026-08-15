@@ -611,6 +611,27 @@ config SM_GPUCC_8250
 	  Say Y if you want to support graphics controller devices and
 	  functionality such as 3D graphics.
 
+config QCOM_GDSC_LEGACY
+	bool "Qualcomm GDSC (legacy 4.19 era) support"
+	help
+	  Legacy GDSC (gated power domain) support as shipped by the 4.19
+	  vendor kernel. Kept separate from the upstream QCOM_GDSC driver
+	  (symbols are prefixed gdsc_legacy_*).
+
+config QCOM_GPUCC_KONA_LEGACY
+	tristate "KONA Graphics Clock Controller (legacy 4.19 era)"
+	select QCOM_GDSC_LEGACY
+	help
+	  Legacy graphics clock controller for Qualcomm Technologies, Inc.
+	  KONA (SM8250) devices as shipped by the 4.19 vendor kernel.
+	  Say Y if you want to support graphics controller devices.
+
+config QCOM_CLK_DUMMY
+	bool "Qualcomm dummy clock controller"
+	help
+	  Dummy clock/reset controller for Qualcomm SoCs, matching the
+	  "qcom,dummycc" device tree node.
+
 config SM_VIDEOCC_8150
 	tristate "SM8150 Video Clock Controller"
 	select SM_GCC_8150

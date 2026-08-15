@@ -1433,7 +1433,12 @@ static struct clk_branch gcc_gpu_iref_en = {
 
 static struct clk_branch gcc_gpu_memnoc_gfx_clk = {
 	.halt_reg = 0x7100c,
-	.halt_check = BRANCH_HALT_VOTED,
+	/* 5.15 port: the gfx clock domain status never updates until the
+	 * GPU GDSCs are powered; the 5.15 clk framework polls the status
+	 * ("stuck at off") and fails the enable with -EBUSY, which takes
+	 * down the kgsl SMMU probe and with it the whole GPU (no EGL
+	 * configs -> surfaceflinger aborts). 4.19 never waited here. */
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0x7100c,
 		.enable_mask = BIT(0),
@@ -1446,7 +1451,7 @@ static struct clk_branch gcc_gpu_memnoc_gfx_clk = {
 
 static struct clk_branch gcc_gpu_snoc_dvm_gfx_clk = {
 	.halt_reg = 0x71018,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0x71018,
 		.enable_mask = BIT(0),
@@ -3265,7 +3270,11 @@ static struct gdsc ufs_phy_gdsc = {
 	.pd = {
 		.name = "ufs_phy_gdsc",
 	},
-	.pwrsts = PWRSTS_OFF_ON,
+	/* PORT-FIX(2026-08-15): keep the PHY always on — the genpd runtime
+	 * disable (UFS idle) races the UFS driver's next command (loop
+	 * device I/O on the UFS-backed storage) and the access to the
+	 * powered-down controller delivers an async SError ~9ms later. */
+	.pwrsts = PWRSTS_ON,
 };
 
 static struct gdsc usb30_prim_gdsc = {
@@ -3273,7 +3282,8 @@ static struct gdsc usb30_prim_gdsc = {
 	.pd = {
 		.name = "usb30_prim_gdsc",
 	},
-	.pwrsts = PWRSTS_RET_ON,
+	/* PORT-FIX(2026-08-15): same runtime-disable race as ufs_phy_gdsc */
+	.pwrsts = PWRSTS_ON,
 };
 
 static struct gdsc usb30_sec_gdsc = {
@@ -3281,7 +3291,8 @@ static struct gdsc usb30_sec_gdsc = {
 	.pd = {
 		.name = "usb30_sec_gdsc",
 	},
-	.pwrsts = PWRSTS_RET_ON,
+	/* PORT-FIX(2026-08-15): same runtime-disable race as ufs_phy_gdsc */
+	.pwrsts = PWRSTS_ON,
 };
 
 static struct gdsc hlos1_vote_mmnoc_mmu_tbu_hf0_gdsc = {
