@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Port note: this file was absent from the trimmed 5.15 tree; created for
+# the 4.19 kgsl/adreno port.
+source "drivers/gpu/msm/Kconfig"
