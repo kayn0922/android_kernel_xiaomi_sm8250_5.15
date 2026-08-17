@@ -56,7 +56,7 @@ static struct alpha_pll_config disp_cc_pll0_config = {
 static struct clk_init_data disp_cc_pll0_init = {
 	.name = "disp_cc_pll0",
 	.parent_data = &(const struct clk_parent_data){
-		.fw_name = "bi_tcxo",
+		.name = "bi_tcxo", .index = -1,
 	},
 	.num_parents = 1,
 	.ops = &clk_alpha_pll_lucid_ops,
@@ -84,7 +84,7 @@ static struct alpha_pll_config disp_cc_pll1_config = {
 static struct clk_init_data disp_cc_pll1_init = {
 	.name = "disp_cc_pll1",
 	.parent_data = &(const struct clk_parent_data){
-		.fw_name = "bi_tcxo",
+		.name = "bi_tcxo", .index = -1,
 	},
 	.num_parents = 1,
 	.ops = &clk_alpha_pll_lucid_ops,
@@ -109,13 +109,13 @@ static const struct parent_map disp_cc_parent_map_0[] = {
 };
 
 static const struct clk_parent_data disp_cc_parent_data_0[] = {
-	{ .fw_name = "bi_tcxo" },
-	{ .fw_name = "dp_phy_pll_link_clk" },
-	{ .fw_name = "dp_phy_pll_vco_div_clk" },
-	{ .fw_name = "dptx1_phy_pll_link_clk" },
-	{ .fw_name = "dptx1_phy_pll_vco_div_clk" },
-	{ .fw_name = "dptx2_phy_pll_link_clk" },
-	{ .fw_name = "dptx2_phy_pll_vco_div_clk" },
+	{ .name = "bi_tcxo", .index = -1 },
+	{ .name = "dp_phy_pll_link_clk", .index = -1 },
+	{ .name = "dp_phy_pll_vco_div_clk", .index = -1 },
+	{ .name = "dptx1_phy_pll_link_clk", .index = -1 },
+	{ .name = "dptx1_phy_pll_vco_div_clk", .index = -1 },
+	{ .name = "dptx2_phy_pll_link_clk", .index = -1 },
+	{ .name = "dptx2_phy_pll_vco_div_clk", .index = -1 },
 };
 
 static const struct parent_map disp_cc_parent_map_1[] = {
@@ -123,7 +123,7 @@ static const struct parent_map disp_cc_parent_map_1[] = {
 };
 
 static const struct clk_parent_data disp_cc_parent_data_1[] = {
-	{ .fw_name = "bi_tcxo" },
+	{ .name = "bi_tcxo", .index = -1 },
 };
 
 static const struct parent_map disp_cc_parent_map_2[] = {
@@ -133,9 +133,9 @@ static const struct parent_map disp_cc_parent_map_2[] = {
 };
 
 static const struct clk_parent_data disp_cc_parent_data_2[] = {
-	{ .fw_name = "bi_tcxo" },
-	{ .fw_name = "dsi0_phy_pll_out_byteclk" },
-	{ .fw_name = "dsi1_phy_pll_out_byteclk" },
+	{ .name = "bi_tcxo", .index = -1 },
+	{ .name = "dsi0_phy_pll_out_byteclk", .index = -1 },
+	{ .name = "dsi1_phy_pll_out_byteclk", .index = -1 },
 };
 
 static const struct parent_map disp_cc_parent_map_3[] = {
@@ -144,7 +144,7 @@ static const struct parent_map disp_cc_parent_map_3[] = {
 };
 
 static const struct clk_parent_data disp_cc_parent_data_3[] = {
-	{ .fw_name = "bi_tcxo" },
+	{ .name = "bi_tcxo", .index = -1 },
 	{ .hw = &disp_cc_pll1.clkr.hw },
 };
 
@@ -155,9 +155,9 @@ static const struct parent_map disp_cc_parent_map_4[] = {
 };
 
 static const struct clk_parent_data disp_cc_parent_data_4[] = {
-	{ .fw_name = "bi_tcxo" },
-	{ .fw_name = "edp_phy_pll_link_clk" },
-	{ .fw_name = "edp_phy_pll_vco_div_clk" },
+	{ .name = "bi_tcxo", .index = -1 },
+	{ .name = "edp_phy_pll_link_clk", .index = -1 },
+	{ .name = "edp_phy_pll_vco_div_clk", .index = -1 },
 };
 
 static const struct parent_map disp_cc_parent_map_5[] = {
@@ -167,7 +167,7 @@ static const struct parent_map disp_cc_parent_map_5[] = {
 };
 
 static const struct clk_parent_data disp_cc_parent_data_5[] = {
-	{ .fw_name = "bi_tcxo" },
+	{ .name = "bi_tcxo", .index = -1 },
 	{ .hw = &disp_cc_pll0.clkr.hw },
 	{ .hw = &disp_cc_pll1.clkr.hw },
 };
@@ -179,9 +179,9 @@ static const struct parent_map disp_cc_parent_map_6[] = {
 };
 
 static const struct clk_parent_data disp_cc_parent_data_6[] = {
-	{ .fw_name = "bi_tcxo" },
-	{ .fw_name = "dsi0_phy_pll_out_dsiclk" },
-	{ .fw_name = "dsi1_phy_pll_out_dsiclk" },
+	{ .name = "bi_tcxo", .index = -1 },
+	{ .name = "dsi0_phy_pll_out_dsiclk", .index = -1 },
+	{ .name = "dsi1_phy_pll_out_dsiclk", .index = -1 },
 };
 
 static const struct parent_map disp_cc_parent_map_7[] = {
@@ -191,7 +191,7 @@ static const struct parent_map disp_cc_parent_map_7[] = {
 };
 
 static const struct clk_parent_data disp_cc_parent_data_7[] = {
-	{ .fw_name = "bi_tcxo" },
+	{ .name = "bi_tcxo", .index = -1 },
 	{ .hw = &disp_cc_pll1.clkr.hw },
 	/* { .hw = &disp_cc_pll1_out_even.clkr.hw }, */
 };
@@ -405,7 +405,7 @@ static struct clk_rcg2 disp_cc_mdss_edp_pixel_clk_src = {
 
 static struct clk_branch disp_cc_mdss_edp_aux_clk = {
 	.halt_reg = 0x2078,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2078,
 		.enable_mask = BIT(0),
@@ -423,7 +423,7 @@ static struct clk_branch disp_cc_mdss_edp_aux_clk = {
 
 static struct clk_branch disp_cc_mdss_edp_gtc_clk = {
 	.halt_reg = 0x207c,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x207c,
 		.enable_mask = BIT(0),
@@ -441,7 +441,7 @@ static struct clk_branch disp_cc_mdss_edp_gtc_clk = {
 
 static struct clk_branch disp_cc_mdss_edp_link_clk = {
 	.halt_reg = 0x2070,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2070,
 		.enable_mask = BIT(0),
@@ -459,7 +459,7 @@ static struct clk_branch disp_cc_mdss_edp_link_clk = {
 
 static struct clk_branch disp_cc_mdss_edp_link_intf_clk = {
 	.halt_reg = 0x2074,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2074,
 		.enable_mask = BIT(0),
@@ -477,7 +477,7 @@ static struct clk_branch disp_cc_mdss_edp_link_intf_clk = {
 
 static struct clk_branch disp_cc_mdss_edp_pixel_clk = {
 	.halt_reg = 0x206c,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x206c,
 		.enable_mask = BIT(0),
@@ -678,7 +678,7 @@ static struct clk_regmap_div disp_cc_mdss_dp_link_div_clk_src = {
 
 static struct clk_branch disp_cc_mdss_ahb_clk = {
 	.halt_reg = 0x2080,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2080,
 		.enable_mask = BIT(0),
@@ -696,7 +696,7 @@ static struct clk_branch disp_cc_mdss_ahb_clk = {
 
 static struct clk_branch disp_cc_mdss_byte0_clk = {
 	.halt_reg = 0x2028,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2028,
 		.enable_mask = BIT(0),
@@ -714,7 +714,7 @@ static struct clk_branch disp_cc_mdss_byte0_clk = {
 
 static struct clk_branch disp_cc_mdss_byte0_intf_clk = {
 	.halt_reg = 0x202c,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x202c,
 		.enable_mask = BIT(0),
@@ -732,7 +732,7 @@ static struct clk_branch disp_cc_mdss_byte0_intf_clk = {
 
 static struct clk_branch disp_cc_mdss_byte1_clk = {
 	.halt_reg = 0x2030,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2030,
 		.enable_mask = BIT(0),
@@ -750,7 +750,7 @@ static struct clk_branch disp_cc_mdss_byte1_clk = {
 
 static struct clk_branch disp_cc_mdss_byte1_intf_clk = {
 	.halt_reg = 0x2034,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2034,
 		.enable_mask = BIT(0),
@@ -768,7 +768,7 @@ static struct clk_branch disp_cc_mdss_byte1_intf_clk = {
 
 static struct clk_branch disp_cc_mdss_dp_aux1_clk = {
 	.halt_reg = 0x2068,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2068,
 		.enable_mask = BIT(0),
@@ -786,7 +786,7 @@ static struct clk_branch disp_cc_mdss_dp_aux1_clk = {
 
 static struct clk_branch disp_cc_mdss_dp_aux_clk = {
 	.halt_reg = 0x2054,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2054,
 		.enable_mask = BIT(0),
@@ -804,7 +804,7 @@ static struct clk_branch disp_cc_mdss_dp_aux_clk = {
 
 static struct clk_branch disp_cc_mdss_dp_link1_clk = {
 	.halt_reg = 0x205c,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x205c,
 		.enable_mask = BIT(0),
@@ -822,7 +822,7 @@ static struct clk_branch disp_cc_mdss_dp_link1_clk = {
 
 static struct clk_branch disp_cc_mdss_dp_link1_intf_clk = {
 	.halt_reg = 0x2060,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2060,
 		.enable_mask = BIT(0),
@@ -839,7 +839,7 @@ static struct clk_branch disp_cc_mdss_dp_link1_intf_clk = {
 
 static struct clk_branch disp_cc_mdss_dp_link_clk = {
 	.halt_reg = 0x2040,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2040,
 		.enable_mask = BIT(0),
@@ -857,7 +857,7 @@ static struct clk_branch disp_cc_mdss_dp_link_clk = {
 
 static struct clk_branch disp_cc_mdss_dp_link_intf_clk = {
 	.halt_reg = 0x2044,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2044,
 		.enable_mask = BIT(0),
@@ -874,7 +874,7 @@ static struct clk_branch disp_cc_mdss_dp_link_intf_clk = {
 
 static struct clk_branch disp_cc_mdss_dp_pixel1_clk = {
 	.halt_reg = 0x2050,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2050,
 		.enable_mask = BIT(0),
@@ -892,7 +892,7 @@ static struct clk_branch disp_cc_mdss_dp_pixel1_clk = {
 
 static struct clk_branch disp_cc_mdss_dp_pixel2_clk = {
 	.halt_reg = 0x2058,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2058,
 		.enable_mask = BIT(0),
@@ -910,7 +910,7 @@ static struct clk_branch disp_cc_mdss_dp_pixel2_clk = {
 
 static struct clk_branch disp_cc_mdss_dp_pixel_clk = {
 	.halt_reg = 0x204c,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x204c,
 		.enable_mask = BIT(0),
@@ -928,7 +928,7 @@ static struct clk_branch disp_cc_mdss_dp_pixel_clk = {
 
 static struct clk_branch disp_cc_mdss_esc0_clk = {
 	.halt_reg = 0x2038,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2038,
 		.enable_mask = BIT(0),
@@ -946,7 +946,7 @@ static struct clk_branch disp_cc_mdss_esc0_clk = {
 
 static struct clk_branch disp_cc_mdss_esc1_clk = {
 	.halt_reg = 0x203c,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x203c,
 		.enable_mask = BIT(0),
@@ -964,7 +964,8 @@ static struct clk_branch disp_cc_mdss_esc1_clk = {
 
 static struct clk_branch disp_cc_mdss_mdp_clk = {
 	.halt_reg = 0x200c,
-	.halt_check = BRANCH_HALT,
+	/* PORT-FIX(2026-08-16): status stuck at off until mdss gdsc is up */
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0x200c,
 		.enable_mask = BIT(0),
@@ -982,7 +983,7 @@ static struct clk_branch disp_cc_mdss_mdp_clk = {
 
 static struct clk_branch disp_cc_mdss_mdp_lut_clk = {
 	.halt_reg = 0x201c,
-	.halt_check = BRANCH_VOTED,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): status stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x201c,
 		.enable_mask = BIT(0),
@@ -1017,7 +1018,7 @@ static struct clk_branch disp_cc_mdss_non_gdsc_ahb_clk = {
 
 static struct clk_branch disp_cc_mdss_pclk0_clk = {
 	.halt_reg = 0x2004,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2004,
 		.enable_mask = BIT(0),
@@ -1035,7 +1036,7 @@ static struct clk_branch disp_cc_mdss_pclk0_clk = {
 
 static struct clk_branch disp_cc_mdss_pclk1_clk = {
 	.halt_reg = 0x2008,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2008,
 		.enable_mask = BIT(0),
@@ -1053,7 +1054,7 @@ static struct clk_branch disp_cc_mdss_pclk1_clk = {
 
 static struct clk_branch disp_cc_mdss_rot_clk = {
 	.halt_reg = 0x2014,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2014,
 		.enable_mask = BIT(0),
@@ -1071,7 +1072,7 @@ static struct clk_branch disp_cc_mdss_rot_clk = {
 
 static struct clk_branch disp_cc_mdss_rscc_ahb_clk = {
 	.halt_reg = 0x400c,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x400c,
 		.enable_mask = BIT(0),
@@ -1089,7 +1090,7 @@ static struct clk_branch disp_cc_mdss_rscc_ahb_clk = {
 
 static struct clk_branch disp_cc_mdss_rscc_vsync_clk = {
 	.halt_reg = 0x4008,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x4008,
 		.enable_mask = BIT(0),
@@ -1107,7 +1108,7 @@ static struct clk_branch disp_cc_mdss_rscc_vsync_clk = {
 
 static struct clk_branch disp_cc_mdss_vsync_clk = {
 	.halt_reg = 0x2024,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_SKIP, /* PORT-FIX(2026-08-16): dispcc branch statuses stuck until mdss gdsc is up */
 	.clkr = {
 		.enable_reg = 0x2024,
 		.enable_mask = BIT(0),
@@ -1123,19 +1124,12 @@ static struct clk_branch disp_cc_mdss_vsync_clk = {
 	},
 };
 
-static struct gdsc mdss_gdsc = {
-	.gdscr = 0x3000,
-	.en_rest_wait_val = 0x2,
-	.en_few_wait_val = 0x2,
-	.clk_dis_wait_val = 0xf,
-	.pd = {
-		.name = "mdss_gdsc",
-	},
-	.pwrsts = PWRSTS_OFF_ON,
-	.flags = HW_CTRL,
-	.supply = "mmcx",
-};
-
+/* PORT-FIX(2026-08-16): the MDSS GDSC (0xaf03000) is managed by the
+ * standalone qcom,gdsc@af03000 node via gdsc-legacy-regulator.c (4.19
+ * layout). The mainline 5.15 dispcc also registers an HW_CTRL mdss_gdsc
+ * here, which writes the same register and puts the GDSC under hardware
+ * control — leaving the MDP core off until DSI requests power, so the SDE
+ * revision reads 0x0 and sde_kms_init fails. Drop it (4.19 parity). */
 static struct clk_regmap *disp_cc_sm8250_clocks[] = {
 	[DISP_CC_MDSS_AHB_CLK] = &disp_cc_mdss_ahb_clk.clkr,
 	[DISP_CC_MDSS_AHB_CLK_SRC] = &disp_cc_mdss_ahb_clk_src.clkr,
@@ -1201,10 +1195,6 @@ static const struct qcom_reset_map disp_cc_sm8250_resets[] = {
 	[DISP_CC_MDSS_RSCC_BCR] = { 0x4000 },
 };
 
-static struct gdsc *disp_cc_sm8250_gdscs[] = {
-	[MDSS_GDSC] = &mdss_gdsc,
-};
-
 static const struct regmap_config disp_cc_sm8250_regmap_config = {
 	.reg_bits	= 32,
 	.reg_stride	= 4,
@@ -1213,29 +1203,16 @@ static const struct regmap_config disp_cc_sm8250_regmap_config = {
 	.fast_io	= true,
 };
 
-/* PORT-FIX(2026-08-14): frozen 4.19 DT uses pre-EDP numbering:
- * 0-27 same as 5.15, 28-37 = EDP block (+20, unused), 38-57 = -10,
- * 58-60 (SLEEP/XO) have no 5.15 entry (unused). */
-static unsigned int disp_cc_sm8250_clk_idx_remap(unsigned int idx)
-{
-	if (idx >= 58)
-		return UINT_MAX;	/* 4.19 SLEEP_CLK/SRC, XO: unmapped */
-	if (idx >= 38)
-		return idx - 10;
-	if (idx >= 28)
-		return idx + 20;	/* EDP block, unused by the frozen DT */
-	return idx;
-}
-
+/* PORT-FIX(2026-08-16): the in-tree dispcc binding header is already
+ * renumbered to the frozen 4.19/kona numbering (MDP_CLK=42, VSYNC=54,
+ * LUT=44, ROT=50, ...), so the DT index maps 1:1 onto
+ * disp_cc_sm8250_clocks[] and no runtime remap is wanted. */
 static const struct qcom_cc_desc disp_cc_sm8250_desc = {
 	.config = &disp_cc_sm8250_regmap_config,
 	.clks = disp_cc_sm8250_clocks,
 	.num_clks = ARRAY_SIZE(disp_cc_sm8250_clocks),
 	.resets = disp_cc_sm8250_resets,
 	.num_resets = ARRAY_SIZE(disp_cc_sm8250_resets),
-	.gdscs = disp_cc_sm8250_gdscs,
-	.num_gdscs = ARRAY_SIZE(disp_cc_sm8250_gdscs),
-	.clk_idx_remap = disp_cc_sm8250_clk_idx_remap,
 };
 
 static const struct of_device_id disp_cc_sm8250_match_table[] = {

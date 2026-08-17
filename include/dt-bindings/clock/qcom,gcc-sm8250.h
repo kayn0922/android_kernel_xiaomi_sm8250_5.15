@@ -30,10 +30,10 @@
 #define GCC_CPUSS_RBCPR_CLK					20
 #define GCC_DDRSS_GPU_AXI_CLK					22
 #define GCC_DDRSS_PCIE_SF_TBU_CLK				21
-#define GCC_DISP_AHB_CLK					23
-#define GCC_DISP_HF_AXI_CLK					24
-#define GCC_DISP_SF_AXI_CLK					25
-#define GCC_DISP_XO_CLK						26
+#define GCC_DISP_AHB_CLK					24
+#define GCC_DISP_HF_AXI_CLK					25
+#define GCC_DISP_SF_AXI_CLK					26
+#define GCC_DISP_XO_CLK						23
 #define GCC_GP1_CLK						27
 #define GCC_GP1_CLK_SRC						28
 #define GCC_GP2_CLK						29

@@ -674,21 +674,32 @@ static int gdsc_parse_dt_data(struct gdsc *sc, struct device *dev,
 	if (*init_data == NULL)
 		return -ENOMEM;
 
-	/* PORT-FIX(2026-08-15): keep every legacy gdsc regulator enabled.
-	 * The regulator core's "disable unused" sweep (~30s in) powers down
-	 * domains the mainline drivers manage via genpd (ufs_phy_gdsc) or
-	 * that must stay up — the next UFS command then hits a powered-down
-	 * controller and the CPU takes an async SError. */
-	(*init_data)->constraints.always_on = true;
-	(*init_data)->constraints.boot_on = true;
-
-	if (of_get_property(dev->of_node, "parent-supply", NULL))
-		(*init_data)->supply_regulator = "parent";
-
 	ret = of_property_read_string(dev->of_node, "regulator-name",
 					&sc->rdesc.name);
 	if (ret)
 		return ret;
+
+	/* PORT-FIX(2026-08-15): keep legacy gdsc regulators enabled so the
+	 * regulator core's "disable unused" sweep (~30s in) can't power down
+	 * domains the mainline drivers manage via genpd (ufs_phy_gdsc) or that
+	 * must stay up — the next UFS command then hits a powered-down
+	 * controller and the CPU takes an async SError.
+	 *
+	 * Exception: the GPU rails (gpu_cx_gdsc / gpu_gx_gdsc) are consumed and
+	 * actively power-managed by the kgsl/GMU driver (gmu_disable_gdsc()
+	 * regulator_disable()s the CX rail on SLUMBER and polls it off). Marking
+	 * them always_on makes regulator_disable() a no-op, so the CX rail never
+	 * collapses, gmu_disable_gdsc() times out after 5s, and the second
+	 * kgsl open() aborts SF/EGL.
+	 */
+	if (strcmp(sc->rdesc.name, "gpu_cx_gdsc") &&
+	    strcmp(sc->rdesc.name, "gpu_gx_gdsc")) {
+		(*init_data)->constraints.always_on = true;
+		(*init_data)->constraints.boot_on = true;
+	}
+
+	if (of_get_property(dev->of_node, "parent-supply", NULL))
+		(*init_data)->supply_regulator = "parent";
 
 	if (of_find_property(dev->of_node, "domain-addr", NULL)) {
 		sc->domain_addr = syscon_regmap_lookup_by_phandle(dev->of_node,
