@@ -58,4 +58,5 @@ obj-$(CONFIG_SUN6I_MSGBOX)	+= sun6i-msgbox.o
 obj-$(CONFIG_SPRD_MBOX)		+= sprd-mailbox.o
 
 obj-$(CONFIG_QCOM_IPCC)		+= qcom-ipcc.o
+obj-$(CONFIG_MSM_QMP)		+= msm_qmp.o
 obj-$(CONFIG_QCOM_SPCS_MBOX) += qcom-spcs-mbox.o
