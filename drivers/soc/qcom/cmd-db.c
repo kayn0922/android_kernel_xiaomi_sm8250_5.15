@@ -352,8 +352,53 @@ static struct platform_driver cmd_db_dev_driver = {
 	},
 };
 
+/*
+ * PORT-FIX(2026-08-15): the frozen 4.19 DT declares cmd-db as a
+ * reserved-memory child (no-map region), and 5.15 no longer creates a
+ * platform device for reserved-memory nodes — so the platform probe
+ * above never runs and cmd_db_ready() stays false, stalling the whole
+ * RPMh chain (rpmh-rsc -> rpmh regulators -> gpucc -> kgsl) with
+ * -EPROBE_DEFER. Drive the init from the reserved-mem framework in two
+ * stages: the early callback validates the magic via early_memremap and
+ * records the region; the late init maps it (ioremap — the region is
+ * no-map, so memremap(WB) has no linear alias).
+ */
+static phys_addr_t cmd_db_base;
+static size_t cmd_db_size;
+
+static int __init cmd_db_reserved_mem_setup(struct reserved_mem *rmem)
+{
+	void __iomem *early;
+
+	early = early_memremap(rmem->base, rmem->size);
+	if (!early)
+		return -ENOMEM;
+
+	if (!cmd_db_magic_matches(early)) {
+		pr_err("cmd-db: Invalid Command DB Magic\n");
+		early_memunmap(early, rmem->size);
+		return -EINVAL;
+	}
+	early_memunmap(early, rmem->size);
+
+	cmd_db_base = rmem->base;
+	cmd_db_size = rmem->size;
+	pr_info("cmd-db: reserved-mem region (%pa, %pa)\n",
+		&rmem->base, &rmem->size);
+	return 0;
+}
+RESERVEDMEM_OF_DECLARE(cmd_db, "qcom,cmd-db", cmd_db_reserved_mem_setup);
+
 static int __init cmd_db_device_init(void)
 {
+	if (cmd_db_base && !cmd_db_header) {
+		cmd_db_header = ioremap(cmd_db_base, cmd_db_size);
+		if (!cmd_db_header)
+			pr_err("cmd-db: ioremap failed\n");
+		else
+			pr_info("cmd-db: mapped @%pa\n", &cmd_db_base);
+	}
+
 	return platform_driver_register(&cmd_db_dev_driver);
 }
 arch_initcall(cmd_db_device_init);

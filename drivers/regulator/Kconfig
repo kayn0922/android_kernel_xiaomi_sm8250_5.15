@@ -938,6 +938,18 @@ config REGULATOR_QCOM_RPMH
 	  control allows for voting on regulator state between multiple
 	  processors within the SoC.
 
+config REGULATOR_QCOM_RPMH_ARC_LEGACY
+	tristate "Qualcomm Technologies, Inc. legacy RPMh regulator driver"
+	depends on QCOM_RPMH || (QCOM_RPMH=n && COMPILE_TEST)
+	depends on QCOM_COMMAND_DB || (QCOM_COMMAND_DB=n && COMPILE_TEST)
+	help
+	  This legacy driver supports control of corner/level (ARC) style
+	  regulators (e.g. cxlvl, mxlvl) exposed by the RPMh hardware block
+	  found on Qualcomm Technologies Inc. SoCs.  It is kept separate from
+	  REGULATOR_QCOM_RPMH to preserve the historic DT bindings
+	  (qcom,rpmh-arc-regulator, qcom,rpmh-vrm-regulator,
+	  qcom,rpmh-xob-regulator) used by older device trees.
+
 config REGULATOR_QCOM_SMD_RPM
 	tristate "Qualcomm SMD based RPM regulator driver"
 	depends on QCOM_SMD_RPM

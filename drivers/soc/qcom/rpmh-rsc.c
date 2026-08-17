@@ -215,8 +215,11 @@ static void tcs_invalidate(struct rsc_drv *drv, int type)
 	if (bitmap_empty(tcs->slots, MAX_TCS_SLOTS))
 		return;
 
-	for (m = tcs->offset; m < tcs->offset + tcs->num_tcs; m++)
+	for (m = tcs->offset; m < tcs->offset + tcs->num_tcs; m++) {
 		write_tcs_reg_sync(drv, RSC_DRV_CMD_ENABLE, m, 0);
+		/* PORT-FIX(2026-08-16): clear wait-for-compl too (4.19) */
+		write_tcs_reg_sync(drv, RSC_DRV_CMD_WAIT_FOR_CMPL, m, 0);
+	}
 
 	bitmap_zero(tcs->slots, MAX_TCS_SLOTS);
 }
@@ -424,6 +427,10 @@ static irqreturn_t tcs_tx_done(int irq, void *p)
 skip:
 		/* Reclaim the TCS */
 		write_tcs_reg(drv, RSC_DRV_CMD_ENABLE, i, 0);
+		/* PORT-FIX(2026-08-16): clear WAIT_FOR_CMPL after use, else a
+		 * stale wait bit leaves the TCS in wait-for-completion and the
+		 * next active request never gets its completion IRQ (4.19). */
+		write_tcs_reg(drv, RSC_DRV_CMD_WAIT_FOR_CMPL, i, 0);
 		writel_relaxed(BIT(i), drv->tcs_base + RSC_DRV_IRQ_CLEAR);
 		spin_lock(&drv->lock);
 		clear_bit(i, drv->tcs_in_use);
@@ -459,15 +466,28 @@ static void __tcs_buffer_write(struct rsc_drv *drv, int tcs_id, int cmd_id,
 	u32 msgid;
 	u32 cmd_msgid = CMD_MSGID_LEN | CMD_MSGID_WRITE;
 	u32 cmd_enable = 0;
+	u32 cmd_complete;
 	struct tcs_cmd *cmd;
 	int i, j;
 
 	/* Convert all commands to RR when the request has wait_for_compl set */
 	cmd_msgid |= msg->wait_for_compl ? CMD_MSGID_RESP_REQ : 0;
 
+	/*
+	 * PORT-FIX(2026-08-16): restore the RSC_DRV_CMD_WAIT_FOR_CMPL write
+	 * that mainline 5.15 dropped. On sm8250 (RSC v3) the msm_bus commit
+	 * path issues rpmh_write_batch() ACTIVE sets whose per-command `wait`
+	 * flags rely on this register to raise the TCS completion IRQ. Without
+	 * it the TCS never completes, tcs_in_use is never cleared and the
+	 * rpmh_rsc_send_data() wait_event spins forever (intermittent 0.74s
+	 * boot hang in msm_bus_device_late_init). Matches the 4.19 driver.
+	 */
+	cmd_complete = read_tcs_reg(drv, RSC_DRV_CMD_WAIT_FOR_CMPL, tcs_id);
+
 	for (i = 0, j = cmd_id; i < msg->num_cmds; i++, j++) {
 		cmd = &msg->cmds[i];
 		cmd_enable |= BIT(j);
+		cmd_complete |= cmd->wait << j;
 		msgid = cmd_msgid;
 		/*
 		 * Additionally, if the cmd->wait is set, make the command
@@ -481,6 +501,7 @@ static void __tcs_buffer_write(struct rsc_drv *drv, int tcs_id, int cmd_id,
 		trace_rpmh_send_msg(drv, tcs_id, j, msgid, cmd);
 	}
 
+	write_tcs_reg(drv, RSC_DRV_CMD_WAIT_FOR_CMPL, tcs_id, cmd_complete);
 	cmd_enable |= read_tcs_reg(drv, RSC_DRV_CMD_ENABLE, tcs_id);
 	write_tcs_reg(drv, RSC_DRV_CMD_ENABLE, tcs_id, cmd_enable);
 }
@@ -910,7 +931,7 @@ static int rpmh_rsc_probe(struct platform_device *pdev)
 {
 	struct device_node *dn = pdev->dev.of_node;
 	struct rsc_drv *drv;
-	struct resource *res;
+	/* PORT-FIX(2026-08-15): resource removed (manual reg parse) */
 	char drv_id[10] = {0};
 	int ret, irq;
 	u32 solver_config;
@@ -941,10 +962,26 @@ static int rpmh_rsc_probe(struct platform_device *pdev)
 		drv->name = dev_name(&pdev->dev);
 
 	snprintf(drv_id, ARRAY_SIZE(drv_id), "drv-%d", drv->id);
-	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, drv_id);
-	base = devm_ioremap_resource(&pdev->dev, res);
-	if (IS_ERR(base))
-		return PTR_ERR(base);
+	/*
+	 * PORT-FIX(2026-08-15): the frozen 4.19 DT stores the RSC regs as
+	 * 32-bit cells under a #address-cells=2 parent, so the OF address
+	 * translation mangles every resource into garbage and the probe
+	 * silently fails (no RPMh driver -> no regulators -> -517 chains).
+	 * Parse the reg/reg-names pairs manually (same quirk as msm_bus).
+	 */
+	{
+		int idx = of_property_match_string(dn, "reg-names", drv_id);
+		u32 rbase, rsize;
+
+		if (idx < 0 ||
+		    of_property_read_u32_index(dn, "reg", idx * 2, &rbase) ||
+		    of_property_read_u32_index(dn, "reg", idx * 2 + 1, &rsize))
+			return -EINVAL;
+
+		base = devm_ioremap(&pdev->dev, rbase, rsize);
+		if (!base)
+			return -ENOMEM;
+	}
 
 	ret = rpmh_probe_tcs_config(pdev, drv, base);
 	if (ret)
