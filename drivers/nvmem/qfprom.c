@@ -375,12 +375,28 @@ static int qfprom_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	/* The corrected section is always provided */
-	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
-	priv->qfpcorrected = devm_ioremap_resource(dev, res);
-	if (IS_ERR(priv->qfpcorrected))
-		return PTR_ERR(priv->qfpcorrected);
+	/*
+	 * PORT-FIX(2026-08-16): the frozen 4.19 DT stores the qfprom reg as
+	 * 32-bit cells under a #address-cells=2 parent, so the OF address
+	 * translation mangles the resource and the probe never completes —
+	 * which keeps every nvmem consumer (kgsl's speed_bin read) deferred
+	 * forever. Parse the first reg pair manually.
+	 */
+	{
+		u32 rbase, rsize;
 
-	econfig.size = resource_size(res);
+		if (of_property_read_u32_index(dev->of_node, "reg", 0,
+						&rbase) ||
+		    of_property_read_u32_index(dev->of_node, "reg", 1,
+						&rsize))
+			return -EINVAL;
+
+		priv->qfpcorrected = devm_ioremap(dev, rbase, rsize);
+		if (!priv->qfpcorrected)
+			return -ENOMEM;
+
+		econfig.size = rsize;
+	}
 	econfig.dev = dev;
 	econfig.priv = priv;
 

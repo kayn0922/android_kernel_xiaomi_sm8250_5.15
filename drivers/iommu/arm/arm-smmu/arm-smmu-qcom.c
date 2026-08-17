@@ -235,6 +235,21 @@ static const struct of_device_id qcom_smmu_client_of_match[] __maybe_unused = {
 	{ .compatible = "qcom,sc8180x-mdss" },
 	{ .compatible = "qcom,sdm845-mdss" },
 	{ .compatible = "qcom,sdm845-mss-pil" },
+	/*
+	 * PORT-FIX(2026-08-16): kgsl context banks (gfx3d_user/gfx3d_secure,
+	 * gmu_user/gmu_kernel).  These get an IDENTITY default domain so the
+	 * 5.15 auto-attach path consumes no context bank: the kgsl-smmu has
+	 * only 5 CBs and CB4 is reserved by the sm8250 S2CR bypass quirk, so
+	 * with Translated default domains the GMU consumes all 4 remaining
+	 * CBs (default domain + kgsl's own UNMANAGED domain each) and the
+	 * gfx3d CBs die with -ENOSPC (silent) -> removed from their group ->
+	 * kgsl's later iommu_attach_device() returns -ENODEV.  kgsl attaches
+	 * its own pagetables right after probe, so identity-by-default is
+	 * exactly what the 4.19 flow had (no auto-attach at all).
+	 */
+	{ .compatible = "qcom,smmu-gmu-user-cb" },
+	{ .compatible = "qcom,smmu-gmu-kernel-cb" },
+	{ .compatible = "qcom,smmu-kgsl-cb" },
 	{ }
 };
 
@@ -396,6 +411,28 @@ static const struct arm_smmu_impl qcom_smmu_impl = {
 	.write_s2cr = qcom_smmu_write_s2cr,
 };
 
+/*
+ * PORT-FIX(2026-08-16): the frozen 4.19 DT exposes the kgsl (GPU) SMMU with
+ * compatible "qcom,qsmmu-v500" (same as the apps SMMU), so it no longer hits
+ * the "qcom,adreno-smmu" match below and instead gets qcom_smmu_impl, which
+ * lacks .write_sctlr.  Without qcom_adreno_smmu_write_sctlr() the context
+ * banks are left in the halt-on-fault (stall) model; the GMU CM3's very first
+ * SMMU-mapped access (its .bss clear at GMU_CACHE 0x157398) then stalls the
+ * AXI transaction instead of faulting, permanently hanging the CM3 (no
+ * HardFault -> not a translation fault -> bus stall). 4.19's msm_iommu had
+ * DOMAIN_ATTR_FAULT_MODEL_NO_STALL; the 5.15 equivalent is setting
+ * SCTLR.HUPCF.  Give the kgsl SMMU the same qcom_smmu_impl (bypass quirk +
+ * IDENTITY default domain) plus the adreno non-stall write_sctlr.
+ */
+static const struct arm_smmu_impl qcom_kgsl_smmu_impl = {
+	.init_context = qcom_smmu_init_context,
+	.cfg_probe = qcom_smmu_cfg_probe,
+	.def_domain_type = qcom_smmu_def_domain_type,
+	.reset = qcom_smmu500_reset,
+	.write_s2cr = qcom_smmu_write_s2cr,
+	.write_sctlr = qcom_adreno_smmu_write_sctlr,
+};
+
 static const struct arm_smmu_impl qcom_adreno_smmu_impl = {
 	.init_context = qcom_adreno_smmu_init_context,
 	.def_domain_type = qcom_smmu_def_domain_type,
@@ -467,6 +504,12 @@ struct arm_smmu_device *qcom_smmu_impl_init(struct arm_smmu_device *smmu)
 	 */
 	if (of_device_is_compatible(np, "qcom,adreno-smmu"))
 		return qcom_smmu_create(smmu, &qcom_adreno_smmu_impl);
+
+	/* Frozen 4.19 DT aliases the kgsl SMMU as "qcom,qsmmu-v500" (same as the
+	 * apps SMMU); match it by node name so it gets the non-stall impl.
+	 */
+	if (of_node_name_eq(np, "kgsl-smmu"))
+		return qcom_smmu_create(smmu, &qcom_kgsl_smmu_impl);
 
 	if (of_match_node(qcom_smmu_impl_of_match, np))
 		return qcom_smmu_create(smmu, &qcom_smmu_impl);

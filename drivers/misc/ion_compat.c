@@ -15,6 +15,7 @@
 #include <linux/dma-buf.h>
 #include <linux/fdtable.h>
 #include <linux/scatterlist.h>
+#include <linux/mm.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 #include <linux/module.h>
@@ -44,6 +45,7 @@ static struct sg_table *ion_compat_map_dma_buf(struct dma_buf_attachment *att,
 {
 	struct ion_compat_buf *buf = att->dmabuf->priv;
 	struct sg_table *sgt;
+	struct page *page;
 
 	sgt = kzalloc(sizeof(*sgt), GFP_KERNEL);
 	if (!sgt)
@@ -53,7 +55,18 @@ static struct sg_table *ion_compat_map_dma_buf(struct dma_buf_attachment *att,
 		kfree(sgt);
 		return ERR_PTR(-ENOMEM);
 	}
-	sg_set_page(sgt->sgl, NULL, buf->shm.size, 0);
+
+	/*
+	 * The shm is carved from the qseecom_region, a "reusable" shared-dma-pool
+	 * so it is regular linear-mapped RAM with struct pages. Give the consumer
+	 * a real page instead of sg_page=NULL: iommu consumers call sg_phys()
+	 * (which is page_to_phys(sg_page)) and kgsl's dmabuf import calls
+	 * sg_page() (dedup key, PagePrivate secure check, set_page_dirty), and a
+	 * NULL page NULL-derefs in all of those. The DMA address stays the shm PA
+	 * so iommu/smmu mapping still points at the bridge memory.
+	 */
+	page = pfn_to_page(PHYS_PFN(buf->shm.paddr));
+	sg_set_page(sgt->sgl, page, buf->shm.size, 0);
 	sg_dma_address(sgt->sgl) = buf->shm.paddr;
 	sg_dma_len(sgt->sgl) = buf->shm.size;
 	return sgt;

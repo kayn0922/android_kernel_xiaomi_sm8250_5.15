@@ -1185,6 +1185,19 @@ static int a6xx_gmu_load_firmware(struct kgsl_device *device)
 	}
 
 	/*
+	 * PORT-FIX(2026-08-16): the a650 GMU firmware's heap spans the entire
+	 * 16 MB GMU_CACHE (0x4000..0x1000000), not just the ICACHE/DCACHE SRAM
+	 * windows named in its PREALLOC_REQ descriptors.  Its main() walks a
+	 * malloc free-list across that whole range and stalls on the first block
+	 * outside the narrow prealloc windows (translation fault).  Map the full
+	 * 16 MB first; gmu_prealloc_req() below then finds the ICACHE/DCACHE
+	 * windows already covered by this memdesc and skips them.
+	 */
+	ret = gmu_cache_finalize(device);
+	if (ret)
+		return ret;
+
+	/*
 	 * Zero payload fw blocks contain meta data and are
 	 * guaranteed to precede fw load data. Parse the
 	 * meta data blocks.
@@ -1212,8 +1225,7 @@ static int a6xx_gmu_load_firmware(struct kgsl_device *device)
 		}
 	}
 
-	 /* Request any other cache ranges that might be required */
-	return gmu_cache_finalize(device);
+	return 0;
 }
 
 #define A6XX_VBIF_XIN_HALT_CTRL1_ACKS   (BIT(0) | BIT(1) | BIT(2) | BIT(3))

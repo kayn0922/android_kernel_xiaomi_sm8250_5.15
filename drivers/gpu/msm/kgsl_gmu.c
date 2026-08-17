@@ -5,6 +5,7 @@
 
 #include <dt-bindings/regulator/qcom,rpmh-regulator-levels.h>
 #include <linux/delay.h>
+#include <linux/dma-map-ops.h>
 #include <linux/firmware.h>
 #include <linux/io.h>
 #include <linux/iommu.h>
@@ -1002,6 +1003,38 @@ static int gmu_clocks_probe(struct gmu_device *gmu, struct device_node *node)
 		c = devm_clk_get(&gmu->pdev->dev, cname);
 
 		if (IS_ERR(c)) {
+			/*
+			 * "apb_pclk" (the last entry in the DT clock list) is
+			 * provided by the qcom,aopclk node ("qcom,aop-qmp-clk"):
+			 * it is the QDSS debug clock, a vote to AOP to keep the
+			 * QDSS/JTAG debug clocks running while the GMU is up.
+			 * This tree has neither the qmp-mbox mailbox controller
+			 * nor the aop-qmp clock driver, so devm_clk_get() returns
+			 * -EPROBE_DEFER for it forever.  It is only needed for
+			 * GPU debug tracing (QDSS/coresight/JTAG); GMU boot,
+			 * CSR access, HFI, PDC programming (done by the GMU
+			 * firmware/AOP on a650, pdc_in_aop=true) and ACD all
+			 * work without it, so treat exactly this one clock as
+			 * optional.  clks[] only stores successfully fetched
+			 * clocks (i advances on success only), so the array
+			 * stays contiguous and NULL-terminated and no later
+			 * clock is lost; clks[0] remains "gmu_clk" because
+			 * apb_pclk is the last entry.
+			 *
+			 * Any other clock, and any error other than
+			 * -EPROBE_DEFER on apb_pclk, stays fatal: the
+			 * essential clocks (gmu_clk, cxo_clk, ...) must defer
+			 * until their providers are ready, as in the 4.19
+			 * driver.
+			 */
+			if (!strcmp(cname, "apb_pclk") &&
+					PTR_ERR(c) == -EPROBE_DEFER) {
+				dev_warn(&gmu->pdev->dev,
+					"dt: GMU clock %s unavailable (no aop-qmp-clk provider in this tree), skipping\n",
+					cname);
+				continue;
+			}
+
 			dev_err(&gmu->pdev->dev,
 				"dt: Couldn't get GMU clock: %s\n", cname);
 			return PTR_ERR(c);
@@ -1315,10 +1348,40 @@ static int gmu_probe(struct kgsl_device *device, struct device_node *node)
 
 	of_dma_configure(&gmu->pdev->dev, node, true);
 
+	/*
+	 * The GMU DT node has no memory-region, so dev->cma_area is NULL and
+	 * 5.15's dma_alloc_contiguous() bails out early (size <= PAGE_SIZE) for
+	 * the small HFI/firmware allocations, making dma_alloc_attrs() return
+	 * NULL. 4.19 used dev_get_cma_area() which fell back to the default
+	 * global CMA for any size — restore that by pointing the GMU at the
+	 * default CMA area.
+	 */
+	if (dma_contiguous_default_area)
+		gmu->pdev->dev.cma_area = dma_contiguous_default_area;
+
 	/* Set up GMU regulators */
 	ret = gmu_regulators_probe(gmu, node);
 	if (ret)
 		goto error;
+
+	/*
+	 * PORT-FIX(2026-08-16): the kgsl SMMU (3da0000) is powered by the GPU
+	 * CX GDSC -- its vdd-supply is the same regulator as the GMU's vddcx.
+	 * 5.15's arm-smmu driver has no regulator handling (4.19's arm-smmu
+	 * enabled the SMMU GDSC in arm_smmu_power_on()), so the SMMU context
+	 * banks are unpowered during probe: every CB register write performed by
+	 * gmu_iommu_init()/kgsl_iommu below is lost (reads back 0), leaving the
+	 * GMU's CB in the bootloader's halt-on-fault state (SCTLR.M=0).  The CM3
+	 * firmware then runs its reset handler (ITCM/DTCM are AHB-direct, no
+	 * SMMU) but its very first cache access through the gmu_kernel CB stalls
+	 * forever => INIT_RESULT never becomes 0x100.  Power the CX rail before
+	 * any CB programming so the writes stick.
+	 */
+	if (!IS_ERR_OR_NULL(gmu->cx_gdsc)) {
+		ret = regulator_enable(gmu->cx_gdsc);
+		if (ret)
+			goto error;
+	}
 
 	/* Set up GMU clocks */
 	ret = gmu_clocks_probe(gmu, node);
@@ -1495,6 +1558,19 @@ static int gmu_disable_gdsc(struct kgsl_device *device)
 			"Failed to disable GMU CX gdsc, error %d\n", ret);
 		return ret;
 	}
+
+	/*
+	 * PORT-FIX(2026-08-16): gmu_probe() holds an early CX enable vote so the
+	 * kgsl SMMU context banks stay powered through the probe-time iommu
+	 * attach (see gmu_probe's "early CX enable").  After the GPU's own vote
+	 * is dropped the regulator is still enabled by that SMMU vote, so the
+	 * rail legitimately stays on and the poll below would always time out.
+	 * Treat "still enabled by another consumer" as success rather than
+	 * blocking the GMU suspend for 5s (which stalls SurfaceFlinger's
+	 * RenderEngine init in gmu_disable_gdsc).
+	 */
+	if (regulator_is_enabled(gmu->cx_gdsc))
+		return 0;
 
 	/*
 	 * After GX GDSC is off, CX GDSC must be off

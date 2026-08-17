@@ -2131,6 +2131,20 @@ static int kgsl_iommu_set_pt(struct kgsl_mmu *mmu, struct kgsl_pagetable *pt)
 	ttbr0 = kgsl_mmu_pagetable_get_ttbr0(pt);
 	contextidr = kgsl_mmu_pagetable_get_contextidr(pt);
 
+	/*
+	 * PORT-FIX(2026-08-17): 5.15 arm-smmu programs the CB TTBR0/CONTEXTIDR
+	 * during iommu_attach_device().  The DOMAIN_ATTR_TTBR0 shim returns 0, so
+	 * per-process pagetable self-programming is unsupported, and writing 0
+	 * here overwrites the valid pagetable base -> the CP fetches through a
+	 * null pagetable and gfx3d never executes (RenderEngine hangs).  Skip the
+	 * self-program when the shim handed back a zero TTBR0, leaving the
+	 * arm-smmu-installed TTBR0/CONTEXTIDR in place.
+	 */
+	if (!ttbr0) {
+		kgsl_iommu_disable_clk(mmu);
+		return 0;
+	}
+
 	KGSL_IOMMU_SET_CTX_REG_Q(ctx, TTBR0, ttbr0);
 	KGSL_IOMMU_SET_CTX_REG(ctx, CONTEXTIDR, contextidr);
 

@@ -4,7 +4,10 @@
  */
 
 #include <linux/firmware.h>
+#include <linux/qcom_scm.h>
+#include <linux/soc/qcom/mdt_loader.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
 #include <linux/of_fdt.h>
 #include <soc/qcom/subsystem_restart.h>
 #include <linux/clk/qcom.h>
@@ -660,19 +663,70 @@ static void a6xx_start(struct adreno_device *adreno_dev)
 static int a6xx_zap_load(struct adreno_device *adreno_dev)
 {
 	const struct adreno_a6xx_core *a6xx_core = to_a6xx_core(adreno_dev);
-	void *zap;
+	const struct firmware *fw;
+	phys_addr_t zap_phys;
+	size_t zap_size;
+	void *zap_region = NULL;
+	struct device_node *np;
+	struct resource r;
+	char fw_name[64];
 	int ret = 0;
 
-	/* Load the zap shader firmware through PIL if its available */
+	/*
+	 * 5.15 port: the 4.19 path loaded the zap shader through the
+	 * subsystem_restart/PIL framework, which does not exist in this
+	 * tree (subsystem_get() is a NULL stub). Load it directly instead:
+	 * request the mdt-split firmware, run the standard mdt loader with
+	 * the GPU PAS id (13, matching the DT kgsl-hyp qcom,pas-id=0x0d)
+	 * and authenticate it via scm — the same sequence qcom_q6v5_pas
+	 * uses. No pil-tz platform device is involved.
+	 *
+	 * qcom_mdt_load() requires a real memory region. The frozen 4.19 DT
+	 * has no per-GPU "zap-shader" memory-region, so fall back to the
+	 * pil_gpu_region reserved-memory node (0x8681a000, no-map) that the
+	 * 4.19 PIL used, and memremap it WC — mirroring mainline
+	 * adreno zap_shader_load_mdt().
+	 */
 	if (a6xx_core->zap_name && !adreno_dev->zap_loaded) {
-		zap = subsystem_get(a6xx_core->zap_name);
+		np = of_find_node_by_name(NULL, "pil_gpu_region");
+		if (!np || of_address_to_resource(np, 0, &r)) {
+			ret = -ENODEV;
+			of_node_put(np);
+			return ret;
+		}
+		of_node_put(np);
+		zap_phys = r.start;
+		zap_size = resource_size(&r);
 
-		/* Return error if the zap shader cannot be loaded */
-		if (IS_ERR_OR_NULL(zap)) {
-			ret = (zap == NULL) ? -ENODEV : PTR_ERR(zap);
-			zap = NULL;
-		} else
+		snprintf(fw_name, sizeof(fw_name), "%s.mdt",
+			 a6xx_core->zap_name);
+
+		ret = request_firmware(&fw, fw_name, adreno_dev->dev.dev);
+		if (ret)
+			return ret;
+
+		if (qcom_mdt_get_size(fw) > zap_size) {
+			ret = -E2BIG;
+			goto release;
+		}
+
+		zap_region = memremap(zap_phys, zap_size, MEMREMAP_WC);
+		if (!zap_region) {
+			ret = -ENOMEM;
+			goto release;
+		}
+
+		ret = qcom_mdt_load(adreno_dev->dev.dev, fw,
+				    fw_name, 13,
+				    zap_region, zap_phys, zap_size, NULL);
+		if (!ret)
+			ret = qcom_scm_pas_auth_and_reset(13);
+
+		memunmap(zap_region);
+		if (!ret)
 			adreno_dev->zap_loaded = 1;
+release:
+		release_firmware(fw);
 	}
 
 	return ret;
