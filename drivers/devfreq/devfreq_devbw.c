@@ -146,6 +146,11 @@ int devfreq_add_devbw(struct device *dev)
 
 	p = &d->dp;
 	p->polling_ms = 50;
+	/* 5.15: the devfreq core validates profile->timer
+	 * (timer < 0 || timer >= DEVFREQ_TIMER_NUM -> -EINVAL); the 4.19
+	 * profile had no such field. Use the deferred timer like the 4.19
+	 * polling model. */
+	p->timer = DEVFREQ_TIMER_DEFERRABLE;
 	p->target = devbw_target;
 	p->get_dev_status = devbw_get_dev_status;
 
@@ -196,6 +201,26 @@ int devfreq_add_devbw(struct device *dev)
 			}
 		}
 		of_node_put(np);
+	}
+
+	/* PORT-FIX(2026-08-15): the frozen DT's tables carry a 0Hz
+	 * "zero bandwidth" OPP. The 5.15 devfreq core queries the min
+	 * freq via dev_pm_opp_find_freq_ceil(dev, 0), which hits that OPP
+	 * and bails with -EINVAL (the 4.19 core skipped zero entries).
+	 * Drop the 0Hz OPP — the zero vote on suspend works via the
+	 * governor's -ERANGE path without it. Only touch it when the
+	 * 0Hz OPP actually exists: dev_pm_opp_remove() on a missing freq
+	 * destroys the table in this tree's OPP core (count -> -ENODEV). */
+	{
+		unsigned long f0 = 0;
+		struct dev_pm_opp *opp0 = dev_pm_opp_find_freq_ceil(dev, &f0);
+
+		if (!IS_ERR(opp0) && f0 == 0) {
+			dev_pm_opp_put(opp0);
+			dev_pm_opp_remove(dev, 0);
+		} else if (!IS_ERR(opp0)) {
+			dev_pm_opp_put(opp0);
+		}
 	}
 
 	d->bus_client = msm_bus_scale_register_client(&d->bw_data);
