@@ -430,7 +430,18 @@
 		pil_gpu_mem: pil_gpu_region@8681a000 {
 			compatible = "removed-dma-pool";
 			no-map;
-			reg = <0x0 0x8681a000 0x0 0x2000>;
+			/*
+			 * PORT-FIX(2026-08-17): the a650_zap.mdt load spans
+			 * p_paddr 0x5000..0x8000 (0x3000), so qcom_mdt_load() /
+			 * qcom_mdt_get_size() need 12 KiB — the 4.19 DT's 0x2000
+			 * was silently overflowed by the 4.19 PIL loader (the
+			 * region is followed by a 0xe4000 free gap before
+			 * pil_npu_region@0x86900000). On 5.15 the strict size
+			 * check fails the zap load (-E2BIG), adreno_start() fails
+			 * and kgsl open() returns an error -> gsl_library_open
+			 * EGL_BAD_ALLOC. Enlarge to the real footprint.
+			 */
+			reg = <0x0 0x8681a000 0x0 0x3000>;
 		};
 
 		pil_npu_mem: pil_npu_region@86900000 {
