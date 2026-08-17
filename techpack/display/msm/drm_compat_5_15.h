@@ -153,7 +153,12 @@ static inline void dmac_flush_range(const void *s, const void *e) {}
 #define ION_FLAG_CP_PIXEL          0x2
 #define ION_FLAG_CP_SEC_DISPLAY    0x4
 #define ION_FLAG_CP_CAMERA_PREVIEW 0x8
+/* Guarded: linux/ion.h (kgsl port) also defines ION_FLAG_CACHED and msm_gem.c
+ * includes it before msm_drv.h, so an unconditional #define here redefines it.
+ * Keep the first definition (linux/ion.h's 1 == the real 4.19 value). */
+#ifndef ION_FLAG_CACHED
 #define ION_FLAG_CACHED            0
+#endif
 
 /* DMA attr compat */
 #define DMA_ATTR_DELAYED_UNMAP 0

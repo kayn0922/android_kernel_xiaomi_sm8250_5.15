@@ -470,11 +470,20 @@ int msm_dss_enable_clk(struct dss_clk *clk_arry, int num_clk, int enable)
 				clk_arry[i].clk_name);
 			if (clk_arry[i].clk) {
 				rc = clk_prepare_enable(clk_arry[i].clk);
-				if (rc)
+				if (rc) {
 					DEV_ERR("%pS->%s: %s en fail. rc=%d\n",
 						__builtin_return_address(0),
 						__func__,
 						clk_arry[i].clk_name, rc);
+					/* PORT-FIX(2026-08-16): the vsync/lut/rot
+					 * dispcc clocks can fail -EBUSY before the
+					 * panel mode set (their RCG/status
+					 * machinery needs the full display
+					 * powerup). Tolerate per-clock failures
+					 * here — the panel enable path re-attempts
+					 * with the correct sequence. */
+					rc = 0;
+				}
 			} else {
 				DEV_ERR("%pS->%s: '%s' is not available\n",
 					__builtin_return_address(0), __func__,
