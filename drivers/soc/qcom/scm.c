@@ -351,19 +351,31 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 
 		desc->ret[0] = desc->ret[1] = desc->ret[2] = 0;
 
-		/* PORT-FIX(2026-08-15, 4.19-faithful): the SMC64 path uses the
-		 * raw-asm transport for ALL calls — exactly what the 4.19
-		 * legacy scm did. arm_smccc_smc() here is what wedged the TZ
-		 * on the listener-reg SCMs (fix #238 special-cased just that
-		 * one fn; with the 4.19 encoding the raw asm is safe for all).
+		/* PORT-FIX(2026-08-18, keymaster SIGABRT + SEND -8): the raw-asm
+		 * transport corrupts the response registers for every SMC that
+		 * returns data — app-lookup (fn=0x32000103) came back resp_type=0
+		 * (instead of QSEOS_APP_ID 0xEE01), and keymaster64 SEND
+		 * (fn=0x30000006, TZ_APPS 7-arg) came back ret=-8 with garbage
+		 * x2/x3. arm_smccc_smc() must be used for all of these (this is
+		 * fix #238's original dispatch: raw only for the listener-reg fn
+		 * where arm_smccc_smc() wedges the TZ, smccc for everything else).
+		 * The 49eb1d04 "raw for ALL" was an over-broadening — its real fix
+		 * was the encoding below (no bit31 atomic), not the transport.
 		 * PIL stays on the 32-bit transport. */
-		if (!force_smc32 && scm_version == SCM_ARMV8_64)
-			ret = __scm_call_armv8_64_raw(x0, desc->arginfo,
-					  desc->args[0], desc->args[1],
-					  desc->args[2], desc->x5,
-					  &desc->ret[0], &desc->ret[1],
-					  &desc->ret[2]);
-		else
+		if (!force_smc32 && scm_version == SCM_ARMV8_64) {
+			if (IS_LISTENER_REG_FN(fn_id))
+				ret = __scm_call_armv8_64_raw(x0, desc->arginfo,
+						  desc->args[0], desc->args[1],
+						  desc->args[2], desc->x5,
+						  &desc->ret[0], &desc->ret[1],
+						  &desc->ret[2]);
+			else
+				ret = __scm_call_armv8_64(x0, desc->arginfo,
+						  desc->args[0], desc->args[1],
+						  desc->args[2], desc->x5,
+						  &desc->ret[0], &desc->ret[1],
+						  &desc->ret[2]);
+		} else
 			ret = __scm_call_armv8_32(x0, desc->arginfo,
 						  desc->args[0], desc->args[1],
 						  desc->args[2], desc->x5,
