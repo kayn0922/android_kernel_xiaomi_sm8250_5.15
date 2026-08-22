@@ -8,6 +8,7 @@
 #include <linux/irqdomain.h>
 #include <linux/irq.h>
 #include <linux/kthread.h>
+#include <linux/pm_runtime.h>
 
 #include "sde_irq.h"
 #include "sde_core_irq.h"
@@ -35,6 +36,20 @@ irqreturn_t sde_irq(struct msm_kms *kms)
 {
 	struct sde_kms *sde_kms = to_sde_kms(kms);
 	u32 interrupts;
+	int rpm;
+
+	/* PORT-FIX(umi): never touch MDSS registers with the power domain
+	 * collapsed. During botched enable/teardown races an in-flight IRQ
+	 * could reach this handler after the rail dropped; the AHB access
+	 * then stalls the bus and wedges this CPU in hardirq context with
+	 * interrupts masked (observed as NMI-unresponsive CPU0 + RPMh/QMP
+	 * -110 timeouts + RCU stalls, builds #181/#193/#194). If runtime PM
+	 * says the device is suspended there is nothing to read - the
+	 * interrupt output is gated with the domain anyway.
+	 */
+	rpm = pm_runtime_get_if_in_use(sde_kms->dev->dev);
+	if (rpm == 0)
+		return IRQ_HANDLED;
 
 	sde_kms->hw_intr->ops.get_interrupt_sources(sde_kms->hw_intr,
 			&interrupts);
@@ -74,9 +89,13 @@ irqreturn_t sde_irq(struct msm_kms *kms)
 		interrupts &= ~(1 << hwirq);
 	}
 
+	if (rpm > 0)
+		pm_runtime_put(sde_kms->dev->dev);
 	return IRQ_HANDLED;
 
 error:
+	if (rpm > 0)
+		pm_runtime_put(sde_kms->dev->dev);
 	/* bad situation, inform irq system, it may disable overall MDSS irq */
 	return IRQ_NONE;
 }

@@ -305,16 +305,27 @@ static void _sde_fence_trigger(struct sde_fence_context *ctx,
 	}
 
 	list_for_each_entry_safe(fc, next, &ctx->fence_list_head, fence_list) {
+		/* PORT-FIX(umi): hold a reference while touching fc — signalling
+		 * runs waiter callbacks which may drop the last reference and
+		 * free fc while we are still iterating the shared list. */
+		dma_fence_get(&fc->base);
 		spin_lock_irqsave(&ctx->lock, flags);
 		fc->base.error = error ? -EBUSY : 0;
-		fc->base.timestamp = ts;
-		is_signaled = dma_fence_is_signaled_locked(&fc->base);
+		/* PORT-FIX(umi): 5.15 unionizes dma_fence cb_list/timestamp/rcu.
+		 * The 4.19 code wrote fc->base.timestamp before signalling, which
+		 * now destroys cb_list and crashes in list_replace inside
+		 * dma_fence_signal_timestamp_locked. Signal directly with our
+		 * frame-event ts so the core safely transitions cb_list->timestamp. */
+		is_signaled = sde_fence_signaled(&fc->base);
+		if (is_signaled)
+			dma_fence_signal_timestamp_locked(&fc->base, ts);
 		spin_unlock_irqrestore(&ctx->lock, flags);
 
 		if (is_signaled) {
 			list_del_init(&fc->fence_list);
 			dma_fence_put(&fc->base);
 		}
+		dma_fence_put(&fc->base);
 	}
 end:
 	spin_unlock(&ctx->list_lock);

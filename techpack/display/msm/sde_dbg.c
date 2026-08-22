@@ -22,7 +22,10 @@
 
 #define SDE_DBG_BASE_MAX		10
 
-#define DEFAULT_PANIC		1
+/* PORT-FIX(umi) DBG: panic-on-timeout hides live state during bring-up;
+ * ppdone timeout currently fires on every first commit. Restore to 1 once
+ * cmd-mode kickoff completes. */
+#define DEFAULT_PANIC		0
 #define DEFAULT_REGDUMP		SDE_DBG_DUMP_IN_MEM
 #define DEFAULT_DBGBUS_SDE	SDE_DBG_DUMP_IN_MEM
 #define DEFAULT_DBGBUS_VBIFRT	SDE_DBG_DUMP_IN_MEM

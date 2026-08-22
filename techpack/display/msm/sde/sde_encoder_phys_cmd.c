@@ -423,9 +423,41 @@ static void sde_encoder_phys_cmd_cont_splash_mode_set(
 				hw_intf->ops.get_autorefresh) {
 			hw_intf->ops.get_autorefresh(hw_intf,
 					&cmd_enc->autorefresh.cfg);
+			if (cmd_enc->autorefresh.cfg.enable &&
+					hw_intf->ops.setup_autorefresh) {
+				struct sde_hw_autorefresh cfg_off = {0};
+
+				/*
+				 * PORT-FIX(umi): ABL hands over the splash
+				 * panel with INTF autorefresh still armed.
+				 * Keeping it until the first commit makes
+				 * _sde_encoder_autorefresh_disable_seq2
+				 * time out on a stalled pipeline and panic.
+				 * Stop it here; cmd-mode GRAM keeps the
+				 * splash visible until userspace commits.
+				 */
+				hw_intf->ops.setup_autorefresh(hw_intf,
+						&cfg_off);
+				memset(&cmd_enc->autorefresh.cfg, 0,
+						sizeof(cmd_enc->autorefresh.cfg));
+				SDE_EVT32(DRMID(phys_enc->parent),
+					hw_intf->idx - INTF_0,
+					SDE_EVTLOG_FUNC_CASE3);
+			}
 		} else if (hw_pp && hw_pp->ops.get_autorefresh) {
 			hw_pp->ops.get_autorefresh(hw_pp,
 					&cmd_enc->autorefresh.cfg);
+			if (cmd_enc->autorefresh.cfg.enable &&
+					hw_pp->ops.setup_autorefresh) {
+				struct sde_hw_autorefresh cfg_off = {0};
+
+				hw_pp->ops.setup_autorefresh(hw_pp, &cfg_off);
+				memset(&cmd_enc->autorefresh.cfg, 0,
+						sizeof(cmd_enc->autorefresh.cfg));
+				SDE_EVT32(DRMID(phys_enc->parent),
+					hw_pp->idx - PINGPONG_0,
+					SDE_EVTLOG_FUNC_CASE3);
+			}
 		}
 	}
 

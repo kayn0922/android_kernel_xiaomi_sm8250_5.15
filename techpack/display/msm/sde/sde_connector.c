@@ -2698,6 +2698,17 @@ static irqreturn_t esd_err_irq_handle(int irq, void *data)
 		return IRQ_HANDLED;
 	}
 
+	/* PORT-FIX(umi) bring-up quirk: DSI RX (BTA reads) is still broken
+	 * on 5.15, so the panel flags an error right after the cont-splash
+	 * takeover and the resulting PANEL_DEAD kicks off a teardown +
+	 * re-enable storm that ends in a hard system wedge (#181/#193/#194).
+	 * Log the event but do not report PANEL_DEAD until reads work.
+	 */
+	SDE_ERROR("%s display esd irq fired, suppressed during bring-up\n",
+			display->display_type);
+	disable_irq_nosync(irq);
+	return IRQ_HANDLED;
+
 	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI) {
 		dsi_panel_acquire_panel_lock(display->panel);
 		dsi_panel_esd_irq_ctrl_locked(display->panel, false);
