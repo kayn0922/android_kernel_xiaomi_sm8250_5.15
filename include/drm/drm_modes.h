@@ -241,6 +241,29 @@ struct drm_display_mode {
 	u16 vsync_end;
 	u16 vtotal;
 	u16 vscan;
+
+	/**
+	 * @vrefresh:
+	 *
+	 * Vertical refresh rate in Hz. Zero means the value is computed
+	 * from the timings by drm_mode_vrefresh(). Drivers with panel
+	 * timings that do not reflect the real refresh rate (e.g. DSI
+	 * command-mode panels) may set this explicitly, like the 4.19
+	 * CAF dsi driver did.
+	 */
+	int vrefresh;
+
+	/**
+	 * @private_flags:
+	 *
+	 * Driver private mode flags, removed upstream in 5.9 but required
+	 * by the CAF/SDE display stack to mark seamless transitions
+	 * (DMS/POMS/VRR/dynamic clock). Restored like @vrefresh: nothing
+	 * in the drm core reads it, drm_mode_copy() propagates it, and a
+	 * value of 0 (default) means a regular full modeset.
+	 */
+	int private_flags;
+
 	/**
 	 * @flags:
 	 *

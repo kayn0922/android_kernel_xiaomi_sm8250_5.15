@@ -759,6 +759,9 @@ int drm_mode_vrefresh(const struct drm_display_mode *mode)
 {
 	unsigned int num, den;
 
+	if (mode->vrefresh > 0)
+		return mode->vrefresh;
+
 	if (mode->htotal == 0 || mode->vtotal == 0)
 		return 0;
 
@@ -1970,6 +1973,15 @@ int drm_mode_convert_umode(struct drm_device *dev,
 	out->vsync_end = in->vsync_end;
 	out->vtotal = in->vtotal;
 	out->vscan = in->vscan;
+	/*
+	 * Carry the explicit refresh rate through (restored member, see
+	 * drm_display_mode.vrefresh). DSI command-mode panels report a
+	 * transfer timing whose computed rate (29/43Hz here) differs from
+	 * the real panel rate (60/90Hz); the SDE tearcheck, RSC and dsi
+	 * timing code all consume drm_mode_vrefresh() of the mode userspace
+	 * committed, so dropping it here desynced the whole frame engine.
+	 */
+	out->vrefresh = in->vrefresh;
 	out->flags = in->flags;
 	/*
 	 * Old xf86-video-vmware (possibly others too) used to
