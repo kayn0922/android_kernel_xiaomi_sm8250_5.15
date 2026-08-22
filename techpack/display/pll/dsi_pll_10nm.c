@@ -1162,7 +1162,11 @@ static int vco_10nm_prepare(struct clk_hw *hw)
 
 	if ((pll->vco_cached_rate != 0) &&
 		(pll->vco_cached_rate == clk_hw_get_rate(hw))) {
-		rc = hw->init->ops->set_rate(hw, pll->vco_cached_rate,
+		/* PORT-FIX(umi): 5.15 clk core NULLs hw->init at register
+		 * time; call the main vco set_rate op directly (shadow ops
+		 * carry no .prepare). Same fix as dsi_pll_7nm.c.
+		 */
+		rc = vco_10nm_set_rate(hw, pll->vco_cached_rate,
 				pll->vco_cached_rate);
 		if (rc) {
 			pr_err("pll(%d) set_rate failed, rc=%d\n",
@@ -1541,6 +1545,7 @@ static struct clk_regmap_div dsi0pll_pll_out_div = {
 	.reg = PLL_PLL_OUTDIV_RATE,
 	.shift = 0,
 	.width = 2,
+	.flags = CLK_DIVIDER_POWER_OF_TWO,
 	.clkr = {
 		.hw.init = &(struct clk_init_data){
 			.name = "dsi0pll_pll_out_div",
@@ -1556,6 +1561,7 @@ static struct clk_regmap_div dsi0pll_shadow_pll_out_div = {
 	.reg = PLL_PLL_OUTDIV_RATE,
 	.shift = 0,
 	.width = 2,
+	.flags = CLK_DIVIDER_POWER_OF_TWO,
 	.clkr = {
 		.hw.init = &(struct clk_init_data){
 			.name = "dsi0pll_shadow_pll_out_div",
@@ -1572,6 +1578,7 @@ static struct clk_regmap_div dsi1pll_pll_out_div = {
 	.reg = PLL_PLL_OUTDIV_RATE,
 	.shift = 0,
 	.width = 2,
+	.flags = CLK_DIVIDER_POWER_OF_TWO,
 	.clkr = {
 		.hw.init = &(struct clk_init_data){
 			.name = "dsi1pll_pll_out_div",
@@ -1587,6 +1594,7 @@ static struct clk_regmap_div dsi1pll_shadow_pll_out_div = {
 	.reg = PLL_PLL_OUTDIV_RATE,
 	.shift = 0,
 	.width = 2,
+	.flags = CLK_DIVIDER_POWER_OF_TWO,
 	.clkr = {
 		.hw.init = &(struct clk_init_data){
 			.name = "dsi1pll_shadow_pll_out_div",

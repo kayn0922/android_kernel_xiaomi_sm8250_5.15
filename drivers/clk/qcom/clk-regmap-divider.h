@@ -13,6 +13,8 @@ struct clk_regmap_div {
 	u32			reg;
 	u32			shift;
 	u32			width;
+	u32			flags;
+	const struct clk_div_table	*table;
 	struct clk_regmap	clkr;
 };
 
