@@ -598,6 +598,12 @@ int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 	if (!panel || !panel->cur_mode)
 		return -EINVAL;
 
+	/* PORT-FIX(umi): cur_mode->priv_info is only allocated during mode
+	 * parsing and can be NULL when a re-enable races ahead of the first
+	 * modeset - dereferencing it Oops'd in post_enable. Treat as no-op. */
+	if (!panel->cur_mode->priv_info)
+		return -EINVAL;
+
 	mode = panel->cur_mode;
 
 	cmds = mode->priv_info->cmd_sets[type].cmds;

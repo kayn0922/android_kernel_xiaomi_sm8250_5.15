@@ -6679,7 +6679,8 @@ int dsi_display_find_mode(struct dsi_display *display,
 
 		if (cmp->timing.v_active == m->timing.v_active &&
 			cmp->timing.h_active == m->timing.h_active &&
-			cmp->timing.refresh_rate == m->timing.refresh_rate &&
+			cmp->timing.v_back_porch == m->timing.v_back_porch &&
+			cmp->timing.h_back_porch == m->timing.h_back_porch &&
 			cmp->panel_mode == m->panel_mode &&
 			cmp->pixel_clk_khz == m->pixel_clk_khz) {
 			*out_mode = m;
@@ -6868,6 +6869,42 @@ int dsi_display_set_mode(struct dsi_display *display,
 	adj_mode = *mode;
 	timing = adj_mode.timing;
 	adjust_timing_by_ctrl_count(display, &adj_mode);
+
+	/* PORT-FIX(umi): the bridge hands us a timing-only mode (5.15 drm
+	 * modes carry no driver_private to smuggle priv_info through), so
+	 * recover the matching panel mode's priv_info (cmd sets, topology,
+	 * roi caps) from the display's own mode cache. Without this every
+	 * commit failed "failed to get private info", leaving cur_mode
+	 * zeroed (black panel / NULL-deref Oopses in tx_cmd_set/set_roi). */
+	if (!adj_mode.priv_info) {
+		u32 count = display->panel->num_display_modes;
+		u32 i;
+
+		for (i = 0; display->modes && i < count; i++) {
+			struct dsi_display_mode *m = &display->modes[i];
+
+			if (adj_mode.timing.v_active == m->timing.v_active &&
+			    adj_mode.timing.h_active == m->timing.h_active &&
+			    adj_mode.timing.v_back_porch ==
+						m->timing.v_back_porch &&
+			    adj_mode.timing.h_back_porch ==
+						m->timing.h_back_porch &&
+			    adj_mode.panel_mode == m->panel_mode &&
+			    adj_mode.pixel_clk_khz == m->pixel_clk_khz) {
+				adj_mode.priv_info = m->priv_info;
+				break;
+			}
+		}
+		if (!adj_mode.priv_info) {
+			DSI_ERR("[%s] no panel mode for %ux%u@%u\n",
+				display->name,
+				adj_mode.timing.h_active,
+				adj_mode.timing.v_active,
+				adj_mode.timing.refresh_rate);
+			rc = -EINVAL;
+			goto error;
+		}
+	}
 
 	if (!display->panel->cur_mode) {
 		display->panel->cur_mode =
@@ -7439,7 +7476,8 @@ static int dsi_display_calc_ctrl_roi(const struct dsi_display *display,
 	int rc = 0;
 
 	cur_mode = display->panel->cur_mode;
-	if (!cur_mode)
+	/* PORT-FIX(umi): same priv_info race guard as dsi_display_set_roi */
+	if (!cur_mode || !cur_mode->priv_info)
 		return 0;
 
 	roi_caps = &cur_mode->priv_info->roi_caps;
@@ -7530,7 +7568,10 @@ static int dsi_display_set_roi(struct dsi_display *display,
 		return -EINVAL;
 
 	cur_mode = display->panel->cur_mode;
-	if (!cur_mode)
+	/* PORT-FIX(umi): first commit after boot raced ahead of the panel
+	 * mode set - priv_info is only allocated during mode parsing, so a
+	 * NULL here Oops'd in the kickoff path. ROI stays disabled instead. */
+	if (!cur_mode || !cur_mode->priv_info)
 		return 0;
 
 	roi_caps = &cur_mode->priv_info->roi_caps;

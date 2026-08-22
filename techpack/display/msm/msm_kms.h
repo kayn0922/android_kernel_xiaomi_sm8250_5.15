@@ -205,39 +205,39 @@ static inline bool msm_is_mode_seamless(const struct drm_display_mode *mode)
 
 static inline bool msm_is_mode_seamless_dms(const struct drm_display_mode *mode)
 {
-	return mode ? (0 & MSM_MODE_FLAG_SEAMLESS_DMS)
+	return mode ? (mode->private_flags & MSM_MODE_FLAG_SEAMLESS_DMS)
 		: false;
 }
 
 static inline bool msm_is_mode_dynamic_fps(const struct drm_display_mode *mode)
 {
 	return ((mode->flags & DRM_MODE_FLAG_SEAMLESS) &&
-		(0 & MSM_MODE_FLAG_SEAMLESS_DYNAMIC_FPS));
+		(mode->private_flags & MSM_MODE_FLAG_SEAMLESS_DYNAMIC_FPS));
 }
 
 static inline bool msm_is_mode_seamless_vrr(const struct drm_display_mode *mode)
 {
-	return mode ? (0 & MSM_MODE_FLAG_SEAMLESS_VRR)
+	return mode ? (mode->private_flags & MSM_MODE_FLAG_SEAMLESS_VRR)
 		: false;
 }
 
 static inline bool msm_is_mode_seamless_poms(
 		const struct drm_display_mode *mode)
 {
-	return mode ? (0 & MSM_MODE_FLAG_SEAMLESS_POMS)
+	return mode ? (mode->private_flags & MSM_MODE_FLAG_SEAMLESS_POMS)
 		: false;
 }
 
 static inline bool msm_is_mode_seamless_dyn_clk(
 					const struct drm_display_mode *mode)
 {
-	return mode ? (0 & MSM_MODE_FLAG_SEAMLESS_DYN_CLK)
+	return mode ? (mode->private_flags & MSM_MODE_FLAG_SEAMLESS_DYN_CLK)
 		: false;
 }
 
 static inline bool msm_needs_vblank_pre_modeset(
 		const struct drm_display_mode *mode)
 {
-	return (0 & MSM_MODE_FLAG_VBLANK_PRE_MODESET);
+	return (mode->private_flags & MSM_MODE_FLAG_VBLANK_PRE_MODESET);
 }
 #endif /* __MSM_KMS_H__ */

@@ -109,11 +109,33 @@ void dsi_convert_to_drm_mode(const struct dsi_display_mode *dsi_mode,
 			      dsi_mode->timing.v_sync_width;
 	drm_mode->vtotal = drm_mode->vsync_end + dsi_mode->timing.v_back_porch;
 
-	/* 5.15: no vrefresh member */
+	/* vrefresh member restored in drm_display_mode (4.19 behavior):
+	 * report the panel timing refresh rate directly instead of
+	 * deriving it from timings that include DSC/cmd-mode artifacts.
+	 */
+	drm_mode->vrefresh = dsi_mode->timing.refresh_rate;
+
 	drm_mode->clock = dsi_mode->pixel_clk_khz;
 
 	if (dsi_mode->dsi_mode_flags & DSI_MODE_FLAG_SEAMLESS)
 		drm_mode->flags |= DRM_MODE_FLAG_SEAMLESS;
+	/* private_flags member restored in drm_display_mode (4.19
+	 * behavior): transport the seamless-transition kind to
+	 * msm_atomic/sde_encoder so a cmd-panel fps switch stays a DMS
+	 * switch instead of degrading to a full bridge disable/enable.
+	 */
+	if (dsi_mode->dsi_mode_flags & DSI_MODE_FLAG_DFPS)
+		drm_mode->private_flags |= MSM_MODE_FLAG_SEAMLESS_DYNAMIC_FPS;
+	if (dsi_mode->dsi_mode_flags & DSI_MODE_FLAG_VBLANK_PRE_MODESET)
+		drm_mode->private_flags |= MSM_MODE_FLAG_VBLANK_PRE_MODESET;
+	if (dsi_mode->dsi_mode_flags & DSI_MODE_FLAG_DMS)
+		drm_mode->private_flags |= MSM_MODE_FLAG_SEAMLESS_DMS;
+	if (dsi_mode->dsi_mode_flags & DSI_MODE_FLAG_VRR)
+		drm_mode->private_flags |= MSM_MODE_FLAG_SEAMLESS_VRR;
+	if (dsi_mode->dsi_mode_flags & DSI_MODE_FLAG_POMS)
+		drm_mode->private_flags |= MSM_MODE_FLAG_SEAMLESS_POMS;
+	if (dsi_mode->dsi_mode_flags & DSI_MODE_FLAG_DYN_CLK)
+		drm_mode->private_flags |= MSM_MODE_FLAG_SEAMLESS_DYN_CLK;
 	if (dsi_mode->timing.h_sync_polarity)
 		drm_mode->flags |= DRM_MODE_FLAG_PHSYNC;
 	if (dsi_mode->timing.v_sync_polarity)
@@ -562,8 +584,17 @@ int dsi_conn_get_mode_info(struct drm_connector *connector,
 
 	convert_to_dsi_mode(drm_mode, &dsi_mode);
 
-	if (!dsi_mode.priv_info)
-		return -EINVAL;
+	if (!dsi_mode.priv_info) {
+		/* 5.15: drm_display_mode lost the 'private' pointer, look up
+		 * the cached panel mode to recover priv_info (4.19 behavior)
+		 */
+		struct dsi_display_mode *panel_dsi_mode;
+
+		if (dsi_display_find_mode((struct dsi_display *)display,
+				&dsi_mode, &panel_dsi_mode) || !panel_dsi_mode)
+			return -EINVAL;
+		dsi_mode.priv_info = panel_dsi_mode->priv_info;
+	}
 
 	memset(mode_info, 0, sizeof(*mode_info));
 
