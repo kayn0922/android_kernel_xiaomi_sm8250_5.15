@@ -6386,6 +6386,24 @@ static void sde_crtc_early_unregister(struct drm_crtc *crtc)
 	_sde_crtc_destroy_debugfs(crtc);
 }
 
+/* PORT-FIX(umi): 5.15 drm core (__enable_vblank) requires per-CRTC
+ * vblank hooks; without them every WAIT_VBLANK failed -EINVAL, SF never
+ * got a vsync tick and cmd-mode panel sync was broken.
+ * These hooks run under dev->vbl_lock (irqs off, possibly in hardirq via
+ * the vblank-disable path), while sde_crtc_vblank() takes the encoder's
+ * vblank_ctl_lock mutex - so defer to msm_drv's vblank kthread worker
+ * instead of calling it synchronously (hard CPU0 deadlock otherwise).
+ */
+static int sde_crtc_enable_vblank(struct drm_crtc *crtc)
+{
+	return msm_crtc_vblank_queue_ctrl(crtc, true);
+}
+
+static void sde_crtc_disable_vblank(struct drm_crtc *crtc)
+{
+	msm_crtc_vblank_queue_ctrl(crtc, false);
+}
+
 static const struct drm_crtc_funcs sde_crtc_funcs = {
 	.set_config = drm_atomic_helper_set_config,
 	.destroy = sde_crtc_destroy,
@@ -6397,6 +6415,8 @@ static const struct drm_crtc_funcs sde_crtc_funcs = {
 	.atomic_destroy_state = sde_crtc_destroy_state,
 	.late_register = sde_crtc_late_register,
 	.early_unregister = sde_crtc_early_unregister,
+	.enable_vblank = sde_crtc_enable_vblank,
+	.disable_vblank = sde_crtc_disable_vblank,
 };
 
 static const struct drm_crtc_helper_funcs sde_crtc_helper_funcs = {

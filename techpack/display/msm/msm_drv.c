@@ -58,6 +58,8 @@
 #include "dsi/dsi_panel_mi.h"
 
 static irqreturn_t msm_irq(int irq, void *arg);
+static void msm_irq_preinstall(struct drm_device *dev);
+static int msm_irq_postinstall(struct drm_device *dev);
 
 /*
  * MSM driver version:
@@ -359,6 +361,30 @@ static int vblank_ctrl_queue_work(struct msm_drm_private *priv,
 
 	kthread_queue_work(worker, &cur_work->work);
 	return 0;
+}
+
+/* PORT-FIX(umi): atomic-safe vblank toggle for the per-CRTC hooks.
+ * The 5.15 drm core invokes crtc->funcs->enable/disable_vblank under
+ * dev->vbl_lock (spin_lock_irqsave), and the disable side can run from
+ * the vblank interrupt itself. sde_crtc_vblank() ends up in
+ * sde_encoder's vblank_ctl_lock *mutex*, so calling it synchronously
+ * deadlocks the CPU in hardirq context (observed: CPU0 NMI-unresponsive
+ * with preempt=0x10108, crtc_commit + HwBinder spinning on vbl_lock,
+ * RPMh/QMP dead, builds #181-#195). Route through the same kthread
+ * worker the 4.19 driver-level msm_enable_vblank used.
+ */
+int msm_crtc_vblank_queue_ctrl(struct drm_crtc *crtc, bool enable)
+{
+	struct msm_drm_private *priv;
+	unsigned int index;
+
+	if (!crtc || !crtc->dev || !crtc->dev->dev_private)
+		return -EINVAL;
+
+	index = drm_crtc_index(crtc);
+	priv = crtc->dev->dev_private;
+
+	return vblank_ctrl_queue_work(priv, index, enable);
 }
 
 static int msm_drm_uninit(struct device *dev)
@@ -952,11 +978,22 @@ static int msm_drm_init(struct device *dev, struct drm_driver *drv)
 
 	if (kms) {
 		pm_runtime_get_sync(dev);
+		/* PORT-FIX(umi): 5.15 dropped the legacy IRQ install path that
+		 * used to invoke driver->irq_preinstall; sde's IRQ callback
+		 * tables are only allocated from sde_core_irq_preinstall().
+		 * Call the wrappers directly or every TE/vblank IRQ register
+		 * fails -EINVAL ("invalid params" from irq_cb_tbl NULL). */
+		msm_irq_preinstall(ddev);
 		ret = request_irq(platform_get_irq(pdev, 0), msm_irq,
 				IRQF_TRIGGER_HIGH, "msm", ddev);
 		pm_runtime_put_sync(dev);
 		if (ret < 0) {
 			dev_err(dev, "failed to install IRQ handler\n");
+			goto fail;
+		}
+		ret = msm_irq_postinstall(ddev);
+		if (ret < 0) {
+			dev_err(dev, "failed to postinstall IRQ handler\n");
 			goto fail;
 		}
 	}
