@@ -969,6 +969,19 @@ int msm_gem_new_handle(struct drm_device *dev, struct drm_file *file,
 	return ret;
 }
 
+/* 5.15: drm_gem_handle_create_tail dereferences obj->funcs, so every
+ * GEM object must carry one.  The techpack CAF code predates this
+ * requirement and never set it, causing a NULL-pointer Oops when the
+ * display allocator imports an ion_compat dma-buf.
+ */
+static const struct drm_gem_object_funcs msm_gem_object_funcs = {
+	.free          = msm_gem_free_object,
+	.pin           = msm_gem_prime_pin,
+	.unpin         = msm_gem_prime_unpin,
+	.get_sg_table  = msm_gem_prime_get_sg_table,
+	.mmap          = msm_gem_prime_mmap,
+};
+
 static int msm_gem_new_impl(struct drm_device *dev,
 		uint32_t size, uint32_t flags,
 		struct reservation_object *resv,
@@ -1021,6 +1034,7 @@ static int msm_gem_new_impl(struct drm_device *dev,
 		mutex_unlock(&dev->struct_mutex);
 	}
 
+	msm_obj->base.funcs = &msm_gem_object_funcs;
 	*obj = &msm_obj->base;
 
 	return 0;

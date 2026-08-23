@@ -15,9 +15,15 @@
 #include <drm/sde_drm.h>
 
 #define drm_debug __drm_debug
-#define DRM_MODE_FLAG_SEAMLESS 0x20000000
-#define DRM_MODE_FLAG_CMD_MODE_PANEL 0x10000000
-#define DRM_MODE_FLAG_VID_MODE_PANEL 0x08000000
+#ifndef DRM_MODE_FLAG_SEAMLESS
+#define DRM_MODE_FLAG_SEAMLESS (1<<31)
+#endif
+#ifndef DRM_MODE_FLAG_CMD_MODE_PANEL
+#define DRM_MODE_FLAG_CMD_MODE_PANEL (1<<30)
+#endif
+#ifndef DRM_MODE_FLAG_VID_MODE_PANEL
+#define DRM_MODE_FLAG_VID_MODE_PANEL (1<<29)
+#endif
 
 /* drm_encoder->bridge removed in 5.15; use bridge chain API */
 #define encoder_bridge(e) drm_bridge_chain_get_first_bridge(e)
@@ -170,10 +176,21 @@ enum fps {
 	FPS90 = 90, FPS120 = 120, FPS144 = 144
 };
 
-/* CAF MIPI DSI compat */
-#define MIPI_DSI_MSG_LASTCOMMAND 0
+/*
+ * CAF MIPI DSI compat.
+ *
+ * PORT-FIX(2026-08-22): these must match the 4.19 bit layout, not be 0.
+ * The DSI command DMA path in dsi_ctrl.c keys FETCH_MEMORY kickoff on
+ * MIPI_DSI_MSG_LASTCOMMAND; stubbing it to 0 made dsi_message_tx() take
+ * the "not last command" branch forever, so read/DC commands were never
+ * kicked off to the panel (DSI_RDBK read_cnt==0 -> "no data read").
+ * BIT(0)/BIT(1) are REQ_ACK/USE_LPM (mainline 5.15 drm_mipi_dsi.h);
+ * BIT(4)/BIT(5) are ASYNC_OVERRIDE/CMD_DMA_SCHED (dsi_panel.h).  DT command
+ * headers (data[3]) also encode these bits, so the layout must stay 4.19's.
+ */
+#define MIPI_DSI_MSG_UNICAST BIT(2)
+#define MIPI_DSI_MSG_LASTCOMMAND BIT(3)
 #define MIPI_DSI_MSG_USE_LATEST_CONFIG 0
-#define MIPI_DSI_MSG_UNICAST 0
 #define MIPI_DSI_MODE_VIDEO_HSA 0
 #define MIPI_DSI_MODE_VIDEO_HBP 0
 #define MIPI_DSI_MODE_VIDEO_HFP 0
