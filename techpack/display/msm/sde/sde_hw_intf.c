@@ -370,7 +370,20 @@ static void sde_hw_intf_bind_pingpong_blk(
 	mux_cfg &= ~0xf;
 
 	if (enable) {
-		mux_cfg |= (pp - PINGPONG_0) & 0x7;
+		/* PORT-FIX(umi): also force the secondary/split mux field to
+		 * "disconnected" (0xf).  The old read-modify-write only set
+		 * the primary field, so an INTF_MUX left fully zeroed (ABL
+		 * handoff / block reset default) kept secondary==PP_0: the
+		 * INTF sat in a phantom split configuration waiting for a
+		 * second data stream and never consumed a kickoff -- the
+		 * endless wr_ptr/-110 storm.  Only a bind(false)->bind(true)
+		 * cycle (full encoder disable/enable, e.g. an SF restart)
+		 * happened to rewrite it, which is why restores never
+		 * healed.  Register-verified: working INTF_MUX reads
+		 * 0xf0000|pp, broken reads 0x0.
+		 */
+		mux_cfg &= ~0xf0000;
+		mux_cfg |= 0xf0000 | ((pp - PINGPONG_0) & 0x7);
 		if (intf->cfg.split_link_en)
 			mux_cfg = 0x60000;
 	} else {
