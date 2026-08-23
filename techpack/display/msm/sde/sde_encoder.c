@@ -3311,9 +3311,20 @@ static void _sde_encoder_virt_enable_helper(struct drm_encoder *drm_enc)
 				sde_enc->cur_master->hw_mdptop,
 				sde_kms->catalog);
 
+	/* PORT-FIX(umi): stock gates this write on !cont_splash_enabled, but
+	 * that flag only clears in sde_kms_complete_commit AFTER the first
+	 * commit, while this helper is the ONLY place CTL_INTF_ACTIVE is
+	 * ever written -- a chicken-and-egg that left all six CTLs with
+	 * INTF_ACTIVE==0 (verified live) and every kickoff timing out on
+	 * wr_ptr until a mode switch re-ran this helper with the flag
+	 * cleared.  This helper only runs from kernel enable/restore paths,
+	 * i.e. after cont_splash_mode_set already disarmed ABL's autorefresh
+	 * and the kernel owns the pipe, so writing our own intf cfg here is
+	 * safe on the splash boot too.  (An unbuilt intf_cfg_v1 writes 0 to
+	 * a register that is already 0 -- harmless.)
+	 */
 	if (sde_enc->cur_master->hw_ctl &&
-			sde_enc->cur_master->hw_ctl->ops.setup_intf_cfg_v1 &&
-			!sde_enc->cur_master->cont_splash_enabled)
+			sde_enc->cur_master->hw_ctl->ops.setup_intf_cfg_v1)
 		sde_enc->cur_master->hw_ctl->ops.setup_intf_cfg_v1(
 				sde_enc->cur_master->hw_ctl,
 				&sde_enc->cur_master->intf_cfg_v1);
@@ -4200,6 +4211,17 @@ void sde_encoder_helper_hw_reset(struct sde_encoder_phys *phys_enc)
 	}
 
 	phys_enc->enable_state = SDE_ENC_ENABLED;
+
+	/* PORT-FIX(umi): CTL_SW_RESET wipes the CTL's static config
+	 * (CTL_INTF_ACTIVE included), and nothing on the kickoff path
+	 * rewrites it -- so a reset issued for a timed-out frame guaranteed
+	 * the NEXT frame also missed the INTF and timed out: a permanent
+	 * reset->wipe->timeout cycle (the endless wr_ptr/-110 flood).
+	 * Reprogram the encoder right after the reset, exactly like a mode
+	 * switch would.
+	 */
+	if (phys_enc->ops.is_master && phys_enc->ops.is_master(phys_enc))
+		sde_encoder_virt_restore(phys_enc->parent);
 }
 
 /**

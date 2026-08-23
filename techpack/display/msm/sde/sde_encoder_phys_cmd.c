@@ -419,6 +419,16 @@ static void sde_encoder_phys_cmd_cont_splash_mode_set(
 		hw_pp = phys_enc->hw_pp;
 		hw_intf = phys_enc->hw_intf;
 
+		/* PORT-FIX(umi): arm the wr_ptr-timeout heal here as well.
+		 * On a splash boot SF's first commit may involve no enable
+		 * transition at all (this hook marked the encoder ENABLED),
+		 * so neither phys enable nor ops.restore runs before the
+		 * first kickoff -- which then can't reach the INTF because
+		 * CTL_INTF_ACTIVE was never written (see
+		 * _sde_encoder_phys_cmd_handle_wr_ptr_timeout).
+		 */
+		cmd_enc->splash_heal_pending = true;
+
 		if (phys_enc->has_intf_te && hw_intf &&
 				hw_intf->ops.get_autorefresh) {
 			hw_intf->ops.get_autorefresh(hw_intf,
@@ -1166,14 +1176,29 @@ static void _sde_encoder_phys_cmd_pingpong_config(
 static void sde_encoder_phys_cmd_enable_helper(
 		struct sde_encoder_phys *phys_enc)
 {
+	struct sde_encoder_phys_cmd *cmd_enc;
+
 	if (!phys_enc || !phys_enc->hw_ctl || !phys_enc->hw_pp) {
 		SDE_ERROR("invalid arg(s), encoder %d\n", !phys_enc);
 		return;
 	}
 
+	cmd_enc = to_sde_encoder_phys_cmd(phys_enc);
+
 	sde_encoder_helper_split_config(phys_enc, phys_enc->intf_idx);
 
 	_sde_encoder_phys_cmd_pingpong_config(phys_enc);
+
+	/* PORT-FIX(umi): (re)arm the one-shot wr_ptr-timeout heal every time
+	 * this block is (re)programmed.  This helper is the common point of
+	 * every programming path -- phys enable, ops.restore (DMS and the
+	 * splash takeover, which goes through virt_restore and never calls
+	 * phys enable) -- so unlike arming in sde_encoder_phys_cmd_enable
+	 * it also covers the takeover boots.  If the first kickoff after a
+	 * (re)program still misses wr_ptr, the handler runs virt_restore
+	 * once with the splash gate dropped.
+	 */
+	cmd_enc->splash_heal_pending = true;
 
 	/*
 	 * For pp-split, skip setting the flush bit for the slave intf, since
@@ -1221,13 +1246,40 @@ static void sde_encoder_phys_cmd_enable(struct sde_encoder_phys *phys_enc)
 			 * the cmd engine back: permanent wr_ptr/-110 flood
 			 * (pmsg r3@330s, r4@243s, r5@16s — timing-independent,
 			 * 3/3 boots). The v1 comment's warning was right.
+			 *
+			 * The tearcheck-only takeover leaves the CTL intf
+			 * cfg (intf_cfg_v1) and flush mask unprogrammed, so
+			 * every kickoff misses the INTF until virt_restore
+			 * reprograms the block. Instead of waiting for SF's
+			 * first mode switch (which a slow boot may never
+			 * reach -- the storm itself starves SF), arm a
+			 * one-shot heal: at the first wr_ptr timeout the
+			 * link is guaranteed idle (autorefresh was disarmed
+			 * at cont_splash_mode_set and the timed-out kickoff
+			 * never reached the panel), which is exactly the
+			 * quiesced state a mode-switch restore runs in.
 			 */
-			sde_encoder_phys_cmd_tearcheck_config(phys_enc);
+			{
+				sde_encoder_phys_cmd_tearcheck_config(phys_enc);
+				cmd_enc->splash_heal_pending = true;
+			}
 		return;
 	}
 
 	sde_encoder_phys_cmd_enable_helper(phys_enc);
 	phys_enc->enable_state = SDE_ENC_ENABLED;
+	/* PORT-FIX(umi): arm the one-shot restore for the normal enable path
+	 * too.  On cont-splash boots the only CTL_INTF_ACTIVE write
+	 * (setup_intf_cfg_v1 in _sde_encoder_virt_enable_helper) is gated on
+	 * !cont_splash_enabled, and that flag only clears in
+	 * sde_kms_complete_commit AFTER the first commit -- so the first
+	 * kickoff can never reach the INTF no matter which enable path ran
+	 * (verified live: all six CTLs had INTF_ACTIVE==0 while the panel
+	 * TE kept running and every wr_ptr wait timed out).  The heal in
+	 * _sde_encoder_phys_cmd_handle_wr_ptr_timeout clears the splash
+	 * gate and reprograms via virt_restore.
+	 */
+	cmd_enc->splash_heal_pending = true;
 }
 
 static bool sde_encoder_phys_cmd_is_autorefresh_enabled(
@@ -1643,6 +1695,28 @@ static int _sde_encoder_phys_cmd_handle_wr_ptr_timeout(
 		SDE_ERROR_CMDENC(cmd_enc,
 			"wr_ptr_irq wait failed, switch_te:%d\n", switch_te);
 		SDE_EVT32(DRMID(phys_enc->parent), switch_te, SDE_EVTLOG_ERROR);
+
+		/* PORT-FIX(umi): one-shot heal after cont-splash takeover.
+		 * The tearcheck-only takeover never programs the CTL intf
+		 * cfg/flush mask, so this (fully expected) first timeout is
+		 * the earliest point where the link is idle and the full
+		 * restore is safe -- the same reprogram a mode switch would
+		 * do via virt_restore, just without waiting for one.
+		 */
+		if (cmd_enc->splash_heal_pending) {
+			cmd_enc->splash_heal_pending = false;
+			SDE_ERROR_CMDENC(cmd_enc,
+				"splash takeover heal: running virt_restore\n");
+			SDE_EVT32(DRMID(phys_enc->parent), SDE_EVTLOG_FUNC_CASE1);
+			/* The takeover is over at this point -- the pipe is
+			 * ours.  Drop the splash gate so virt_restore's
+			 * _sde_encoder_virt_enable_helper actually writes
+			 * setup_intf_cfg_v1 (it is skipped while
+			 * cont_splash_enabled is set).
+			 */
+			phys_enc->cont_splash_enabled = false;
+			sde_encoder_virt_restore(phys_enc->parent);
+		}
 
 		if (sde_encoder_phys_cmd_is_master(phys_enc) &&
 			atomic_add_unless(

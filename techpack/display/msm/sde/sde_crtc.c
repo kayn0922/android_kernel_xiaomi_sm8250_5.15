@@ -3536,8 +3536,27 @@ int sde_crtc_reset_hw(struct drm_crtc *crtc, struct drm_crtc_state *old_state,
 	}
 
 	/* Early out if simple ctl reset succeeded */
-	if (i == sde_crtc->num_ctls)
+	if (i == sde_crtc->num_ctls) {
+		/* PORT-FIX(umi): CTL_SW_RESET wipes the CTL static config
+		 * (CTL_TOP cmd-mode BIT(17), CTL_INTF_ACTIVE, ...) and this
+		 * path -- unlike sde_encoder_helper_hw_reset -- returned
+		 * without any reprogram, so on cmd-mode panels every
+		 * timeout-recovery reset guaranteed the NEXT kickoff also
+		 * missed the INTF: a self-sustaining wr_ptr/-110 flood.
+		 * Register-verified: healed CTL reads TOP=0x20000/
+		 * INTF_ACTIVE=0x2, post-reset reads TOP=0x1f00/stuck flush.
+		 * Restore the encoder config exactly like a mode switch.
+		 */
+		list_for_each_entry(encoder,
+				&crtc->dev->mode_config.encoder_list, head) {
+			if (encoder->crtc != crtc)
+				continue;
+			if (sde_encoder_get_intf_mode(encoder) ==
+					INTF_MODE_CMD)
+				sde_encoder_virt_restore(encoder);
+		}
 		return 0;
+	}
 
 	SDE_DEBUG("crtc%d: issuing hard reset\n", DRMID(crtc));
 
@@ -3600,6 +3619,11 @@ int sde_crtc_reset_hw(struct drm_crtc *crtc, struct drm_crtc_state *old_state,
 
 		if (sde_encoder_get_intf_mode(encoder) == INTF_MODE_VIDEO)
 			sde_encoder_kickoff(encoder, false);
+		else if (sde_encoder_get_intf_mode(encoder) == INTF_MODE_CMD)
+			/* PORT-FIX(umi): hard reset wipes CTL config too --
+			 * reprogram cmd-mode encoders (see early-out above).
+			 */
+			sde_encoder_virt_restore(encoder);
 	}
 
 	/* panic the device if VBIF is not in good state */

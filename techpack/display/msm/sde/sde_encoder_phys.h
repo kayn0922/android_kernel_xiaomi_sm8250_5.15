@@ -383,6 +383,9 @@ struct sde_encoder_phys_cmd_te_timestamp {
  * @pending_vblank_cnt: Atomic counter tracking pending wait for VBLANK
  * @pending_vblank_wq: Wait queue for blocking until VBLANK received
  * @wr_ptr_wait_success: log wr_ptr_wait success for release fence trigger
+ * @splash_heal_pending: one-shot: run virt_restore at the first wr_ptr
+ *	timeout after a cont-splash takeover (tearcheck-only reprogram
+ *	leaves the CTL intf cfg/flush mask unprogrammed until restore)
  * @te_timestamp_list: List head for the TE timestamp list
  * @te_timestamp: Array of size MAX_TE_PROFILE_COUNT te_timestamp_list elements
  */
@@ -394,6 +397,7 @@ struct sde_encoder_phys_cmd {
 	atomic_t pending_vblank_cnt;
 	wait_queue_head_t pending_vblank_wq;
 	bool wr_ptr_wait_success;
+	bool splash_heal_pending;
 	struct list_head te_timestamp_list;
 	struct sde_encoder_phys_cmd_te_timestamp
 			te_timestamp[MAX_TE_PROFILE_COUNT];
