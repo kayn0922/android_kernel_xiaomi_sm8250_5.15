@@ -22,6 +22,7 @@
 #include <linux/usb/otg.h>
 #include <linux/reset.h>
 #include <linux/iopoll.h>
+#include <linux/pm_runtime.h>
 
 #include "core.h"
 
@@ -45,6 +46,7 @@
 #define SDM845_QSCRATCH_BASE_OFFSET		0xf8800
 #define SDM845_QSCRATCH_SIZE			0x400
 #define SDM845_DWC3_CORE_SIZE			0xcd00
+#define KONA_QSCRATCH_BASE			0xa6f8800
 
 /* Interconnect path bandwidths in MBps */
 #define USB_MEMORY_AVG_HS_BW MBps_to_icc(240)
@@ -774,6 +776,18 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		goto reset_assert;
 	}
 
+	/* 5.15 port fix: the sm8250 USB controller is in a genpd that is
+	 * otherwise off while the core device probes. Without a runtime PM
+	 * barrier the first dwc3 core MMIO (GSNPSID) hangs the bus. */
+	pm_runtime_enable(dev);
+	ret = pm_runtime_get_sync(dev);
+	if (ret < 0) {
+		pm_runtime_disable(dev);
+		dev_err(dev, "failed to enable runtime PM, err=%d\n", ret);
+		goto reset_assert;
+	}
+	pm_runtime_forbid(dev);
+
 	ret = dwc3_qcom_clk_init(qcom, of_clk_get_parent_count(np));
 	if (ret) {
 		dev_err(dev, "failed to get clocks\n");
@@ -781,9 +795,24 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	}
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (!res && np) {
+		dev_err(dev, "missing wrapper memory resource\n");
+		ret = -ENODEV;
+		goto clk_disable;
+	}
 
 	if (np) {
 		parent_res = res;
+		/* v24 dtbo currently carries a malformed four-cell reg for
+		 * this one-address-cell wrapper node: the first platform
+		 * resource starts at zero and ioremapping PA 0 bus-hangs when
+		 * select-utmi reads QSCRATCH. QSCRATCH is fixed on kona. */
+		if (!parent_res->start) {
+			memcpy(&local_res, res, sizeof(local_res));
+			local_res.start = KONA_QSCRATCH_BASE;
+			local_res.end = local_res.start + SDM845_QSCRATCH_SIZE - 1;
+			parent_res = &local_res;
+		}
 	} else {
 		memcpy(&local_res, res, sizeof(struct resource));
 		parent_res = &local_res;
@@ -809,12 +838,11 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	/* PORT-FIX: devm_ioremap_resource claims the whole ssusb region
 	 * (0xa600000-0xa6fffff) and -EBUSY-conflicts with the dwc3 core's
 	 * mapping; use devm_ioremap (no resource tree claim). */
-	/* PORT-FIX: kona QSCRATCH is a separate block @a6f8800 (4.19
-	 * kona.dtsi), not the wrapper base; using parent_res->start hits
-	 * 0xa600010 and hangs the bus. Real qscratch needs all 6 clocks on. */
+	/* PORT-FIX: DT overlay already points reg @a6f8800 (upstream dwc3-qcom
+	 * binding); parent_res->start is the qscratch base. Do NOT add
+	 * SDM845_QSCRATCH_BASE_OFFSET again (that lands @0xb70000 and hangs). */
 	qcom->qscratch_base = devm_ioremap(dev,
-					   parent_res->start +
-					   SDM845_QSCRATCH_BASE_OFFSET,
+					   parent_res->start,
 					   SDM845_QSCRATCH_SIZE);
 	if (!qcom->qscratch_base) {
 		ret = -ENOMEM;
@@ -827,15 +855,6 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		goto free_urs;
 	}
 
-	/*
-	 * Disable pipe_clk requirement if specified. Used when dwc3
-	 * operates without SSPHY and only HS/FS/LS modes are supported.
-	 */
-	ignore_pipe_clk = device_property_read_bool(dev,
-				"qcom,select-utmi-as-pipe-clk");
-	if (ignore_pipe_clk)
-		dwc3_qcom_select_utmi_clk(qcom);
-
 	if (np)
 		ret = dwc3_qcom_of_register_core(pdev);
 	else
@@ -845,6 +864,33 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		dev_err(dev, "failed to register DWC3 Core, err=%d\n", ret);
 		goto free_urs;
 	}
+
+	/*
+	 * Disable pipe_clk requirement if specified. Used when dwc3
+	 * operates without SSPHY and only HS/FS/LS modes are supported.
+	 * Must be done AFTER the dwc3 core registers/initializes: QSCRATCH is
+	 * not accessible before the core comes out of reset on kona otherwise
+	 * the first MMIO hangs the bus (4.19 does this via POST_RESET_EVENT).
+	 */
+	ignore_pipe_clk = device_property_read_bool(dev,
+				"qcom,select-utmi-as-pipe-clk");
+	{
+		struct dwc3 *dwc = platform_get_drvdata(qcom->dwc3);
+
+		/* PORT-FIX(umi): 4.19 msm glue did this in the POST_RESET_EVENT
+		 * path for any USB2-only core (maximum-speed=high-speed, no
+		 * usb3-phy). On 5.15 no such event exists, so select the UTMI
+		 * clock here whenever the core has no USB3 PHY. Without this
+		 * the controller keeps routing to PIPE clock and the first
+		 * gadget DEPCMD (ep0out enable) times out with -110. */
+		if (ignore_pipe_clk || (dwc && !dwc->usb3_generic_phy))
+			dwc3_qcom_select_utmi_clk(qcom);
+	}
+
+	/* kona has no usable extcon in 5.15 DT; force the QSCRATCH VBUS
+	 * override before configfs binds the gadget, otherwise the UDC stays
+	 * "not attached" and the host never sees a session. */
+	dwc3_qcom_vbus_override_enable(qcom, true);
 
 	ret = dwc3_qcom_interconnect_init(qcom);
 	if (ret)
@@ -858,13 +904,6 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 
 	device_init_wakeup(&pdev->dev, 1);
 	qcom->is_suspended = false;
-	pm_runtime_set_active(dev);
-	pm_runtime_enable(dev);
-	pm_runtime_forbid(dev);
-
-	/* PORT-FIX: any QSCRATCH access (wrapper base or +0xf8800) hangs
-	 * the bus on 5.15 even with clocks and PHY power on; skip the
-	 * vbus override. Missing sessvld / D+ pull-up is left for later. */
 
 	return 0;
 
@@ -885,6 +924,11 @@ clk_disable:
 		clk_put(qcom->clks[i]);
 	}
 reset_assert:
+	if (pm_runtime_enabled(dev)) {
+		pm_runtime_put_sync(dev);
+		pm_runtime_allow(dev);
+		pm_runtime_disable(dev);
+	}
 	reset_control_assert(qcom->resets);
 
 	return ret;
@@ -917,6 +961,7 @@ static int dwc3_qcom_remove(struct platform_device *pdev)
 	dwc3_qcom_interconnect_exit(qcom);
 	reset_control_assert(qcom->resets);
 
+	pm_runtime_put_sync(dev);
 	pm_runtime_allow(dev);
 	pm_runtime_disable(dev);
 
