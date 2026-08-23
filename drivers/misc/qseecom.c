@@ -2156,10 +2156,6 @@ static int __qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 	size_t cmd_len;
 	struct sglist_info *table = NULL;
 
-	pr_info("KDBG-INCOMPLETE: app %d(%s) lstnr %d result %d\n",
-		data->client.app_id, data->client.app_name, resp->data,
-		resp->result);
-
 	qseecom.app_block_ref_cnt++;
 	while (resp->result == QSEOS_RESULT_INCOMPLETE) {
 		lstnr = resp->data;
@@ -2532,10 +2528,6 @@ static int __qseecom_reentrancy_process_incomplete_cmd(
 	void *cmd_buf = NULL;
 	size_t cmd_len;
 	struct sglist_info *table = NULL;
-
-	pr_info("KDBG-INCOMPLETE-RE: app %d(%s) lstnr %d result %d\n",
-		data->client.app_id, data->client.app_name, resp->data,
-		resp->result);
 
 	while (ret == 0 && resp->result == QSEOS_RESULT_INCOMPLETE) {
 		lstnr = resp->data;
@@ -3176,7 +3168,7 @@ static int __qseecom_unload_app(struct qseecom_dev_handle *data,
 				iounmap(addr_reg);
 			if (!sp_up && (!spss_code_size_reg ||
 			    !readl_relaxed(spss_code_size_reg))) {
-				pr_warn("KDBG-SP-GUARD: SP down, skip shutdown app %d\n",
+				pr_warn("SP is down, skip shutdown app %d\n",
 					app_id);
 				return -ENODEV;
 			}
@@ -3233,9 +3225,6 @@ static int qseecom_unload_app(struct qseecom_dev_handle *data,
 		pr_err("Invalid/uninitialized device handle\n");
 		return -EINVAL;
 	}
-
-	pr_info("KDBG-UNLOAD: unload app %d(%s), app_crash flag %d\n",
-		data->client.app_id, data->client.app_name, app_crash);
 
 	if (!memcmp(data->client.app_name, "keymaste", strlen("keymaste"))) {
 		pr_debug("Do not unload keymaster app from tz\n");
@@ -3382,9 +3371,6 @@ static void __qseecom_processing_pending_unload_app(void)
 		entry = list_entry(pos,
 			struct qseecom_unload_app_pending_list, list);
 		if (entry && entry->data) {
-			pr_info("KDBG-UNLOAD: process pending unload app %d (%s)\n",
-				entry->data->client.app_id,
-				entry->data->client.app_name);
 			mutex_unlock(&unload_app_pending_list_lock);
 			mutex_lock(&app_access_lock);
 			ret = qseecom_unload_app(entry->data, true);
