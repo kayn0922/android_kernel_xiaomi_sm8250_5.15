@@ -203,23 +203,24 @@ int devfreq_add_devbw(struct device *dev)
 		of_node_put(np);
 	}
 
-	/* PORT-FIX(2026-08-15): the frozen DT's tables carry a 0Hz
-	 * "zero bandwidth" OPP. The 5.15 devfreq core queries the min
-	 * freq via dev_pm_opp_find_freq_ceil(dev, 0), which hits that OPP
-	 * and bails with -EINVAL (the 4.19 core skipped zero entries).
-	 * Drop the 0Hz OPP — the zero vote on suspend works via the
-	 * governor's -ERANGE path without it. Only touch it when the
-	 * 0Hz OPP actually exists: dev_pm_opp_remove() on a missing freq
-	 * destroys the table in this tree's OPP core (count -> -ENODEV). */
+	/* PORT-FIX(2026-08-15, rev 2026-08-18): the frozen DT's tables carry a
+	 * 0Hz "zero bandwidth" OPP. The 5.15 devfreq core queries the min freq
+	 * via dev_pm_opp_find_freq_ceil(dev, 0), which hits that OPP and bails
+	 * with -EINVAL (the 4.19 core skipped zero entries). Disable the 0Hz OPP
+	 * instead of removing it: dev_pm_opp_remove() is for dynamic OPPs (added
+	 * via dev_pm_opp_add, which holds a table kref), so calling it on a
+	 * DT-added static OPP drops a kref that was never taken -> the opp_table
+	 * is freed with OPPs still listed (_opp_table_kref_release WARN) and the
+	 * probe fails. dev_pm_opp_disable() only clears opp->available, which is
+	 * enough for dev_pm_opp_find_freq_ceil() to skip it — no refcount taken. */
 	{
 		unsigned long f0 = 0;
 		struct dev_pm_opp *opp0 = dev_pm_opp_find_freq_ceil(dev, &f0);
 
-		if (!IS_ERR(opp0) && f0 == 0) {
+		if (!IS_ERR(opp0)) {
 			dev_pm_opp_put(opp0);
-			dev_pm_opp_remove(dev, 0);
-		} else if (!IS_ERR(opp0)) {
-			dev_pm_opp_put(opp0);
+			if (f0 == 0)
+				dev_pm_opp_disable(dev, 0);
 		}
 	}
 
