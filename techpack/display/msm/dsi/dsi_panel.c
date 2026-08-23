@@ -5153,6 +5153,7 @@ int dsi_panel_dc_switch(struct dsi_panel *panel)
 int dsi_panel_enable(struct dsi_panel *panel)
 {
 	int rc = 0;
+	int set_on_rc = 0;
 	struct dsi_panel_mi_cfg *mi_cfg;
 	struct dsi_display *display = NULL;
 	struct mipi_dsi_host *host = NULL;
@@ -5167,11 +5168,13 @@ int dsi_panel_enable(struct dsi_panel *panel)
 	mi_cfg = &panel->mi_cfg;
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_ON);
-	if (rc)
+	if (rc) {
+		set_on_rc = rc;
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_ON cmds, rc=%d\n",
 		       panel->name, rc);
-	else
+	} else {
 		panel->panel_initialized = true;
+	}
 
 	if (mi_cfg->gamma_update_flag) {
 		if (mi_cfg->gamma_cfg.update_done_60hz &&
@@ -5216,12 +5219,17 @@ int dsi_panel_enable(struct dsi_panel *panel)
 	mi_cfg->cabc_current_status = 0;
 
 	mutex_unlock(&panel->panel_lock);
-	return rc;
+	/* PORT-FIX(2026-08-23): same rc-leak as dsi_panel_post_enable — the
+	 * optional gamma-switch/DC-on writes after a successful SET_ON must
+	 * not fail the whole panel enable (dsi_display_enable would abort
+	 * and leave the panel half-initialized -> permanent -110 freeze). */
+	return set_on_rc;
 }
 
 int dsi_panel_post_enable(struct dsi_panel *panel)
 {
 	int rc = 0;
+	int post_on_rc = 0;
 
 	if (!panel) {
 		DSI_ERR("invalid params\n");
@@ -5232,6 +5240,7 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_POST_ON);
 	if (rc) {
+		post_on_rc = rc;
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_POST_ON cmds, rc=%d\n",
 		       panel->name, rc);
 		goto error;
@@ -5303,7 +5312,16 @@ error:
 		}
 	}
 
-	return rc;
+	/* PORT-FIX(2026-08-23, splash-takeover permanent freeze): every block
+	 * after POST_ON (gamma/DC/greenish reads+updates) is best-effort
+	 * calibration — each failure is only logged — but the last failing
+	 * block's rc leaked into the return value. With DSI BTA reads broken
+	 * on this port, dsi_panel_read_dc_param() fails (-EAGAIN), post-enable
+	 * reported failure, dsi_bridge_enable aborted, and the panel was left
+	 * half-initialized: TE/wr_ptr gone, wait_for_idle -110 flood forever
+	 * (pmsg r4 @243s). Only DSI_CMD_SET_POST_ON failure is a real
+	 * post-enable failure. */
+	return post_on_rc;
 }
 
 int dsi_panel_pre_disable(struct dsi_panel *panel)
