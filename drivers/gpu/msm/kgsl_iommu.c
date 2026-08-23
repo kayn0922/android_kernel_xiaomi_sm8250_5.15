@@ -1592,6 +1592,23 @@ static int _setup_user_context(struct kgsl_mmu *mmu)
 
 	ctx->default_pt = mmu->defaultpagetable;
 
+	/* PORT-FIX(2026-08-22): kgsl_iommu_init() attached this pagetable
+	 * before the GPU CX GDSC was enabled, so arm-smmu's CB register
+	 * writes (TCR, MAIR, SCTLR.M, TTBR0) were lost — the SMMU was
+	 * unpowered. Now that kgsl_iommu_start() runs with CX GDSC on,
+	 * re-write all CB registers via arm_smmu_write_context_bank() so
+	 * the translation config, attributes, and enable bit are properly
+	 * programmed. Without this, only TTBR0/CONTEXTIDR are written
+	 * (by kgsl_iommu_set_pt below) but TCR=0/MAIR=0/SCTLR.M=0 → GPU
+	 * page fault on first render (TTBR0 non-zero but no translation). */
+	{
+		struct arm_smmu_domain *smmu_domain = container_of(
+			iommu_pt->domain, struct arm_smmu_domain, domain);
+		if (smmu_domain->smmu)
+			arm_smmu_write_context_bank(smmu_domain->smmu,
+						    smmu_domain->cfg.cbndx);
+	}
+
 	sctlr_val = KGSL_IOMMU_GET_CTX_REG(ctx, SCTLR);
 
 	/*
@@ -1640,6 +1657,16 @@ static int _setup_secure_context(struct kgsl_mmu *mmu)
 		goto done;
 
 	ctx->default_pt = mmu->securepagetable;
+
+	/* PORT-FIX(2026-08-22): re-write CB registers after CX GDSC power-up,
+	 * same rationale as _setup_user_context() above. */
+	{
+		struct arm_smmu_domain *smmu_domain = container_of(
+			iommu_pt->domain, struct arm_smmu_domain, domain);
+		if (smmu_domain->smmu)
+			arm_smmu_write_context_bank(smmu_domain->smmu,
+						    smmu_domain->cfg.cbndx);
+	}
 
 	ret = iommu_domain_get_attr(iommu_pt->domain, DOMAIN_ATTR_CONTEXT_BANK,
 					&cb_num);

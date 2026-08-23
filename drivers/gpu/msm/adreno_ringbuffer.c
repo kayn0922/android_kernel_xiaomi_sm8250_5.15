@@ -393,8 +393,15 @@ int adreno_ringbuffer_probe(struct adreno_device *adreno_dev)
 		if (gpudev->preemption_init)
 			r = gpudev->preemption_init(adreno_dev);
 
-		if (!WARN(r, "adreno: GPU preemption is disabled\n"))
+		if (!r)
 			set_bit(ADRENO_DEVICE_PREEMPTION, &adreno_dev->priv);
+		else
+			/* PORT-FIX(2026-08-18): preemption needs the secure SMMU
+			 * (kgsl_iommu_map_global_secure_pt_entry() returns -ENOTSUPP
+			 * until mmu->securepagetable is up). That's a non-fatal,
+			 * expected state during bringup — a full WARN() floods a
+			 * backtrace and taints the kernel for nothing. */
+			dev_warn(device->dev, "GPU preemption is disabled\n");
 	}
 
 	if (status)

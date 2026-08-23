@@ -1461,7 +1461,17 @@ static int gmu_probe(struct kgsl_device *device, struct device_node *node)
 	else if (ADRENO_FEATURE(adreno_dev, ADRENO_HW_NAP))
 		gmu->idle_level = GPU_HW_NAP;
 	else if (ADRENO_FEATURE(adreno_dev, ADRENO_IFPC))
-		gmu->idle_level = GPU_HW_IFPC;
+		/* PORT-FIX(umi) bring-up: IFPC power-collapse loses the
+		 * per-block *_ADDR_MODE_CNTL (and friends); the CP powerup
+		 * restore list isn't fully wired on 5.15 yet, so the first
+		 * collapse downgrades HLSQ to 32-bit addressing and the next
+		 * shader fetch faults on a truncated address (0x85000 =
+		 * low half of 0x500085000, bootanimation died in seconds).
+		 * Verified live: ifpc=0 -> zero GPU faults. Keep the GPU at
+		 * ACTIVE until the reglist restore is ported; sysfs
+		 * /sys/class/kgsl/kgsl-3d0/ifpc can re-enable for testing.
+		 */
+		gmu->idle_level = GPU_HW_ACTIVE;
 	else if (ADRENO_FEATURE(adreno_dev, ADRENO_SPTP_PC))
 		gmu->idle_level = GPU_HW_SPTP_PC;
 	else

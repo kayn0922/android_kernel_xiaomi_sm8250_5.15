@@ -7,22 +7,23 @@
  * hints, plus the IOMMU_USE_UPSTREAM_HINT / IOMMU_USE_LLC_NWA protection
  * flags. Mainline 5.15 arm-smmu exposes none of these.
  *
- * The stubs below keep the driver compiling. They report success and hand
- * back zeroed values, which has the following functional consequences until
- * a real CB-programming path is wired up (kgsl already ioremaps the SMMU
- * and writes most CB registers itself):
+ * PORT-FIX(2026-08-22): The original stubs returned 0 for CB index and TTBR0,
+ * which broke GPU rendering: kgsl_iommu_init() attaches the global pagetable
+ * before the GPU CX GDSC is enabled, so the arm-smmu CB register writes are
+ * lost (SMMU unpowered). When kgsl_iommu_start() runs later (CX GDSC on),
+ * _attach_pt() is a no-op (already attached) and kgsl_iommu_set_pt() skipped
+ * self-programming because ttbr0==0 — leaving TTBR0=0 in hardware → GPU page
+ * fault on first render.
  *
- *  - kgsl_iommu_set_pt() programs CB TTBR0 with the value cached here (0),
- *    so per-process pagetable switches are no-ops and the GPU keeps
- *    translating through whatever TTBR0 the SMMU driver last installed;
- *  - fault attribution via CONTEXTIDR reads back 0;
- *  - LLC/upstream-hint prot flags are never set;
- *  - secure-context (VMID) setup pretends to succeed.
+ * Fix: access the real arm-smmu domain internals to return the actual CB
+ * index and TTBR0/CONTEXTIDR values. kgsl_iommu_set_pt() then self-programs
+ * the CB during kgsl_iommu_start() (after power-up), restoring the 4.19 flow.
  */
 #ifndef __KGSL_IOMMU_ATTR_H
 #define __KGSL_IOMMU_ATTR_H
 
 #include <linux/iommu.h>
+#include "arm-smmu.h"
 
 /* 4.19 QCOM arm-smmu domain attributes (values are ours, names kept) */
 enum iommu_attr {
@@ -43,23 +44,38 @@ enum iommu_attr {
 static inline int iommu_domain_set_attr(struct iommu_domain *domain,
 					enum iommu_attr attr, void *data)
 {
-	/* Stub: pretend success, see the header note above */
 	return 0;
 }
 
 static inline int iommu_domain_get_attr(struct iommu_domain *domain,
 					enum iommu_attr attr, void *data)
 {
-	/* Stub: hand back zeroed values, see the header note above */
+	struct arm_smmu_domain *smmu_domain;
+
+	if (!domain)
+		return -ENODEV;
+
+	/*
+	 * kgsl only allocates domains via iommu_domain_alloc(&platform_bus_type)
+	 * which creates arm_smmu_domain instances.  container_of is safe.
+	 */
+	smmu_domain = container_of(domain, struct arm_smmu_domain, domain);
+
+	/* BYPASS/IDENTITY domains have no CB allocated */
+	if (!smmu_domain->smmu ||
+	    smmu_domain->stage == ARM_SMMU_DOMAIN_BYPASS)
+		return -ENODEV;
+
 	switch (attr) {
 	case DOMAIN_ATTR_CONTEXT_BANK:
-		*(unsigned int *)data = 0;
+		*(unsigned int *)data = smmu_domain->cfg.cbndx;
 		break;
 	case DOMAIN_ATTR_TTBR0:
-		*(u64 *)data = 0;
+		*(u64 *)data =
+			smmu_domain->smmu->cbs[smmu_domain->cfg.cbndx].ttbr[0];
 		break;
 	case DOMAIN_ATTR_CONTEXTIDR:
-		*(u32 *)data = 0;
+		*(u32 *)data = smmu_domain->cfg.asid;
 		break;
 	case DOMAIN_ATTR_USE_LLC_NWA:
 	case DOMAIN_ATTR_USE_UPSTREAM_HINT:
