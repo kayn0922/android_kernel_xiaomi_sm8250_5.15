@@ -487,6 +487,22 @@ int extcon_sync(struct extcon_dev *edev, unsigned int id)
 }
 EXPORT_SYMBOL_GPL(extcon_sync);
 
+/* QTI msm-4.19 downstream API used by the USB PD policy engine */
+int extcon_blocking_sync(struct extcon_dev *edev, unsigned int id, u8 val)
+{
+	int index;
+
+	if (!edev)
+		return -EINVAL;
+
+	index = find_cable_index_by_id(edev, id);
+	if (index < 0)
+		return index;
+
+	return blocking_notifier_call_chain(&edev->bnh[index], val, edev);
+}
+EXPORT_SYMBOL(extcon_blocking_sync);
+
 /**
  * extcon_get_state() - Get the state of an external connector.
  * @edev:	the extcon device
@@ -915,6 +931,38 @@ int extcon_register_notifier(struct extcon_dev *edev, unsigned int id,
 }
 EXPORT_SYMBOL_GPL(extcon_register_notifier);
 
+int extcon_register_blocking_notifier(struct extcon_dev *edev, unsigned int id,
+			struct notifier_block *nb)
+{
+	int idx = -EINVAL;
+
+	if (!edev || !nb)
+		return -EINVAL;
+
+	idx = find_cable_index_by_id(edev, id);
+	if (idx < 0)
+		return idx;
+
+	return blocking_notifier_chain_register(&edev->bnh[idx], nb);
+}
+EXPORT_SYMBOL(extcon_register_blocking_notifier);
+
+int extcon_unregister_blocking_notifier(struct extcon_dev *edev,
+			unsigned int id, struct notifier_block *nb)
+{
+	int idx;
+
+	if (!edev || !nb)
+		return -EINVAL;
+
+	idx = find_cable_index_by_id(edev, id);
+	if (idx < 0)
+		return idx;
+
+	return blocking_notifier_chain_unregister(&edev->bnh[idx], nb);
+}
+EXPORT_SYMBOL(extcon_unregister_blocking_notifier);
+
 /**
  * extcon_unregister_notifier() - Unregister a notifier block from the extcon.
  * @edev:	the extcon device
@@ -1236,10 +1284,21 @@ int extcon_dev_register(struct extcon_dev *edev)
 			ret = -ENOMEM;
 			goto err_alloc_nh;
 		}
+
+		edev->bnh = kcalloc(edev->max_supported, sizeof(*edev->bnh),
+				GFP_KERNEL);
+		if (!edev->bnh) {
+			kfree(edev->nh);
+			edev->nh = NULL;
+			ret = -ENOMEM;
+			goto err_alloc_nh;
+		}
 	}
 
-	for (index = 0; index < edev->max_supported; index++)
+	for (index = 0; index < edev->max_supported; index++) {
 		RAW_INIT_NOTIFIER_HEAD(&edev->nh[index]);
+		BLOCKING_INIT_NOTIFIER_HEAD(&edev->bnh[index]);
+	}
 
 	RAW_INIT_NOTIFIER_HEAD(&edev->nh_all);
 
@@ -1259,8 +1318,10 @@ int extcon_dev_register(struct extcon_dev *edev)
 	return 0;
 
 err_dev:
-	if (edev->max_supported)
+	if (edev->max_supported) {
 		kfree(edev->nh);
+		kfree(edev->bnh);
+	}
 err_alloc_nh:
 	if (edev->max_supported)
 		kfree(edev->extcon_dev_type.groups);
@@ -1323,6 +1384,7 @@ void extcon_dev_unregister(struct extcon_dev *edev)
 		kfree(edev->extcon_dev_type.groups);
 		kfree(edev->cables);
 		kfree(edev->nh);
+		kfree(edev->bnh);
 	}
 
 	put_device(&edev->dev);

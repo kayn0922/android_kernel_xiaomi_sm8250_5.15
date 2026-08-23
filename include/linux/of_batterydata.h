@@ -98,7 +98,7 @@ static inline struct device_node *of_batterydata_get_best_profile(
 }
 static inline struct device_node *of_batterydata_get_best_aged_profile(
 		const struct device_node *batterydata_container_node,
-		int batt_id_kohm, u32 batt_age_level)
+		int batt_id_kohm, int batt_age_level, int *avail_age_level)
 {
 	return NULL;
 }

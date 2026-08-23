@@ -94,4 +94,11 @@ config OF_DMA_DEFAULT_COHERENT
 	# arches should select this if DMA is coherent by default for OF devices
 	bool
 
+config OF_BATTERYDATA
+	bool "OpenFirmware BatteryData accessors"
+	help
+	  OpenFirmware BatteryData accessors (QTI msm-4.19 downstream,
+	  used by the qpnp-fg-gen4 fuel gauge to pick a battery profile
+	  by battery ID).
+
 endif # OF

@@ -104,3 +104,11 @@ obj-$(CONFIG_RN5T618_POWER)	+= rn5t618_power.o
 obj-$(CONFIG_BATTERY_ACER_A500)	+= acer_a500_battery.o
 obj-$(CONFIG_BATTERY_SURFACE)	+= surface_battery.o
 obj-$(CONFIG_CHARGER_SURFACE)	+= surface_charger.o
+
+# QTI/Xiaomi msm-4.19 downstream charging stack (sm8250 port)
+obj-y				+= qcom/
+obj-y				+= ti/
+obj-y				+= maxim/
+obj-y				+= renesas/
+obj-y				+= nuvolta/
+obj-y				+= lionsemi/
