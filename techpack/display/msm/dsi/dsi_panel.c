@@ -3594,6 +3594,15 @@ static int dsi_panel_parse_partial_update_caps(struct dsi_display_mode *mode,
 
 	memset(roi_caps, 0, sizeof(*roi_caps));
 
+	/* PORT-FIX(umi) bring-up: partial update produces corrupted regional
+	 * transfers on 5.15 (white flashes exactly matching the damaged
+	 * clip: status bar strip, bottom 2/3) while full-frame and small
+	 * overlay commits are clean. Keep ROI off until the column/DSC
+	 * slice alignment path is validated; SF then always commits
+	 * full frames.
+	 */
+	return 0;
+
 	data = utils->get_property(utils->data,
 		"qcom,partial-update-enabled", NULL);
 	if (data) {

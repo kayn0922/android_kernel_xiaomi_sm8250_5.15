@@ -5770,7 +5770,15 @@ static int sde_encoder_setup_display(struct sde_encoder_virt *sde_enc,
 
 	if ((disp_info->capabilities & MSM_DISPLAY_CAP_CMD_MODE) ||
 	    (disp_info->capabilities & MSM_DISPLAY_CAP_VID_MODE))
-		sde_enc->idle_pc_enabled = sde_kms->catalog->has_idle_pc;
+		/* PORT-FIX(umi) bring-up: idle power collapse cycles the
+		 * encoder through disable/enable on every UI idle gap; the
+		 * wake-up first frame races the just-restored pipeline and
+		 * flashes corrupted white regions (status bar strip, bottom
+		 * 2/3) every time something redraws after an idle period.
+		 * Keep the pipeline powered until the restore path is
+		 * validated - was: catalog->has_idle_pc.
+		 */
+		sde_enc->idle_pc_enabled = false;
 
 	mutex_lock(&sde_enc->enc_lock);
 	for (i = 0; i < disp_info->num_of_h_tiles && !ret; i++) {
