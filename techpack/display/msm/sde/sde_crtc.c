@@ -3552,7 +3552,14 @@ int sde_crtc_reset_hw(struct drm_crtc *crtc, struct drm_crtc_state *old_state,
 	}
 
 	plane_count = 0;
-	drm_atomic_crtc_state_for_each_plane(plane, old_state) {
+	/* PORT-FIX(umi): on 5.15 the commit-done timeout recovery runs after
+	 * the atomic helpers already cleared old_state->state, so the
+	 * for_each_plane(old_state) macro dereferences a NULL backpointer
+	 * (panicked in sde_kms_wait_for_commit_done -> sde_crtc_reset_hw).
+	 * Iterate the old state's plane_mask directly instead - same set of
+	 * planes, no dependency on the drm_atomic_state lifetime.
+	 */
+	drm_for_each_plane_mask(plane, crtc->dev, old_state->plane_mask) {
 		if (plane_count >= ARRAY_SIZE(plane_halt))
 			break;
 
