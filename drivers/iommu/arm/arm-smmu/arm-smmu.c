@@ -541,6 +541,15 @@ void arm_smmu_write_context_bank(struct arm_smmu_device *smmu, int idx)
 
 	stage1 = cfg->cbar != CBAR_TYPE_S2_TRANS;
 
+	/* DEBUG(umi, temporary): trace every CB program on the kgsl SMMU --
+	 * discriminates whether the poisoned TTBR0 (0x..a5c8 pattern seen
+	 * live in gfx3d_user after an SF restart) is written by the kernel
+	 * or self-programmed by the GPU/CP.
+	 */
+	if (smmu->dev && strstr(dev_name(smmu->dev), "3da0000"))
+		dev_err(smmu->dev, "CB-WRITE idx=%d ttbr0=%llx asid=%x\n",
+			idx, cb->ttbr[0], cfg->asid);
+
 	/* CBA2R */
 	if (smmu->version > ARM_SMMU_V1) {
 		if (cfg->fmt == ARM_SMMU_CTX_FMT_AARCH64)

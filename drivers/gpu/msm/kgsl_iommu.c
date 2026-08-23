@@ -2172,6 +2172,12 @@ static int kgsl_iommu_set_pt(struct kgsl_mmu *mmu, struct kgsl_pagetable *pt)
 		return 0;
 	}
 
+	/* DEBUG(umi, temporary): trace kgsl's direct TTBR0 switches; pairs
+	 * with the CB-WRITE trace in arm_smmu_write_context_bank to find
+	 * who installs the poisoned value.
+	 */
+	dev_err(KGSL_MMU_DEVICE(mmu)->dev, "KGSL-SETPT ttbr0=%llx cidr=%x\n",
+		ttbr0, contextidr);
 	KGSL_IOMMU_SET_CTX_REG_Q(ctx, TTBR0, ttbr0);
 	KGSL_IOMMU_SET_CTX_REG(ctx, CONTEXTIDR, contextidr);
 
