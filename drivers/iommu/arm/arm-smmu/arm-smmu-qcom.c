@@ -15,6 +15,9 @@ struct qcom_smmu {
 	bool bypass_quirk;
 	u8 bypass_cbndx;
 	u32 stall_enabled;
+	/* PORT-FIX(umi): shared context banks for kgsl pagetables */
+	int kgsl_user_cbndx;
+	int kgsl_secure_cbndx;
 };
 
 static struct qcom_smmu *to_qcom_smmu(struct arm_smmu_device *smmu)
@@ -176,6 +179,50 @@ static int qcom_adreno_smmu_alloc_context_bank(struct arm_smmu_domain *smmu_doma
 	}
 
 	return __arm_smmu_alloc_bitmap(smmu->context_map, start, count);
+}
+
+/*
+ * PORT-FIX(umi): mainline arm-smmu allocates a fresh context bank for every
+ * UNMANAGED domain, but downstream kgsl expects all pagetables attached to a
+ * kgsl context-bank device to share one bank: the GPU self-programs TTBR0 via
+ * the CP aperture and each new domain merely rewrites the shared bank
+ * registers (arm_smmu_init_context_bank()).  On the sm8250 kgsl-smmu only 4
+ * of the 5 banks are usable (bank 4 is reserved by the S2CR bypass quirk),
+ * so the GMU's two domains plus kgsl's global and secure pagetables already
+ * consume every bank and the first per-process pagetable fails with -ENOSPC.
+ * Pin each kgsl CB device to one cached bank to restore the 4.19
+ * DOMAIN_ATTR_DYNAMIC / DOMAIN_ATTR_CONTEXT_BANK reuse behaviour.
+ */
+static int qcom_kgsl_smmu_alloc_context_bank(struct arm_smmu_domain *smmu_domain,
+		struct arm_smmu_device *smmu, struct device *dev, int start)
+{
+	struct qcom_smmu *qsmmu = to_qcom_smmu(smmu);
+	struct device_node *np = dev_of_node(dev);
+	int *cached;
+	int cb;
+
+	if (np && of_device_is_compatible(np, "qcom,smmu-kgsl-cb") &&
+	    (of_node_name_eq(np, "gfx3d_user") ||
+	     of_node_name_eq(np, "gfx3d_secure") ||
+	     of_node_name_eq(np, "gfx3d_secure_alt"))) {
+		cached = of_node_name_eq(np, "gfx3d_user") ?
+			&qsmmu->kgsl_user_cbndx : &qsmmu->kgsl_secure_cbndx;
+
+		cb = *cached;
+		if (cb >= start && cb < smmu->num_context_banks) {
+			set_bit(cb, smmu->context_map);
+			return cb;
+		}
+
+		cb = __arm_smmu_alloc_bitmap(smmu->context_map, start,
+				smmu->num_context_banks);
+		if (cb >= 0)
+			*cached = cb;
+		return cb;
+	}
+
+	return __arm_smmu_alloc_bitmap(smmu->context_map, start,
+			smmu->num_context_banks);
 }
 
 static bool qcom_adreno_can_do_ttbr1(struct arm_smmu_device *smmu)
@@ -365,7 +412,7 @@ static int qcom_smmu_def_domain_type(struct device *dev)
 	const struct of_device_id *match =
 		of_match_device(qcom_smmu_client_of_match, dev);
 
-	return match ? IOMMU_DOMAIN_IDENTITY : 0;
+		return match ? IOMMU_DOMAIN_IDENTITY : 0;
 }
 
 static int qcom_sdm845_smmu500_reset(struct arm_smmu_device *smmu)
@@ -430,6 +477,7 @@ static const struct arm_smmu_impl qcom_kgsl_smmu_impl = {
 	.def_domain_type = qcom_smmu_def_domain_type,
 	.reset = qcom_smmu500_reset,
 	.write_s2cr = qcom_smmu_write_s2cr,
+	.alloc_context_bank = qcom_kgsl_smmu_alloc_context_bank,
 	.write_sctlr = qcom_adreno_smmu_write_sctlr,
 };
 
@@ -455,6 +503,9 @@ static struct arm_smmu_device *qcom_smmu_create(struct arm_smmu_device *smmu,
 		return ERR_PTR(-ENOMEM);
 
 	qsmmu->smmu.impl = impl;
+	/* PORT-FIX(umi): -1 marks the shared kgsl banks as unassigned */
+	qsmmu->kgsl_user_cbndx = -1;
+	qsmmu->kgsl_secure_cbndx = -1;
 
 	return &qsmmu->smmu;
 }

@@ -2345,7 +2345,16 @@ static int __iommu_attach_group(struct iommu_domain *domain,
 {
 	int ret;
 
-	if (group->default_domain && group->domain != group->default_domain)
+	/*
+	 * PORT-FIX(umi): Qualcomm kgsl attaches multiple UNMANAGED domains
+	 * (global + per-process pagetables) to a single group backed by one
+	 * SMMU context bank; the GPU self-programs TTBR0 at runtime. Refuse
+	 * only the replacement of default-domain-managed attachments, and
+	 * allow driver-managed (UNMANAGED) domain switching like 4.19 did.
+	 */
+	if (group->default_domain &&
+	    group->domain != group->default_domain &&
+	    group->domain->type != IOMMU_DOMAIN_UNMANAGED)
 		return -EBUSY;
 
 	ret = __iommu_group_for_each_dev(group, domain,
