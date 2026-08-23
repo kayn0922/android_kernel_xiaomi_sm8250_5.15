@@ -2205,63 +2205,15 @@ static struct clk_branch cam_cc_sleep_clk = {
 	},
 };
 
-static struct gdsc titan_top_gdsc;
-
-static struct gdsc bps_gdsc = {
-	.gdscr = 0x7004,
-	.pd = {
-		.name = "bps_gdsc",
-	},
-	.flags = HW_CTRL | POLL_CFG_GDSCR,
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc ipe_0_gdsc = {
-	.gdscr = 0x8004,
-	.pd = {
-		.name = "ipe_0_gdsc",
-	},
-	.flags = HW_CTRL | POLL_CFG_GDSCR,
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc sbi_gdsc = {
-	.gdscr = 0x9004,
-	.pd = {
-		.name = "sbi_gdsc",
-	},
-	.flags = HW_CTRL | POLL_CFG_GDSCR,
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc ife_0_gdsc = {
-	.gdscr = 0xa004,
-	.pd = {
-		.name = "ife_0_gdsc",
-	},
-	.flags = POLL_CFG_GDSCR,
-	.parent = &titan_top_gdsc.pd,
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc ife_1_gdsc = {
-	.gdscr = 0xb004,
-	.pd = {
-		.name = "ife_1_gdsc",
-	},
-	.flags = POLL_CFG_GDSCR,
-	.parent = &titan_top_gdsc.pd,
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc titan_top_gdsc = {
-	.gdscr = 0xc144,
-	.pd = {
-		.name = "titan_top_gdsc",
-	},
-	.flags = POLL_CFG_GDSCR,
-	.pwrsts = PWRSTS_OFF_ON,
-};
+/*
+ * PORT-FIX(2026-08-23): genpd GDSCs removed (bps, ipe_0, sbi, ife_0, ife_1,
+ * titan_top).  The vendor DT owns these domains through legacy "qcom,gdsc"
+ * regulator nodes at 0xad0x004 (gdsc-legacy-regulator.c), which the CAF
+ * camera techpack consumes as regulators (cam_cpas camss-vdd-supply etc.);
+ * registering the same GDSCR registers as genpd here too means dual
+ * ownership of one piece of hardware.  Same treatment as dispcc-sm8250.c
+ * (mdss_gdsc removed).
+ */
 
 static struct clk_regmap *cam_cc_sm8250_clocks[] = {
 	[CAM_CC_BPS_AHB_CLK] = &cam_cc_bps_ahb_clk.clkr,
@@ -2377,15 +2329,6 @@ static struct clk_regmap *cam_cc_sm8250_clocks[] = {
 	[CAM_CC_XO_CLK_SRC] = &cam_cc_xo_clk_src.clkr,
 };
 
-static struct gdsc *cam_cc_sm8250_gdscs[] = {
-	[BPS_GDSC] = &bps_gdsc,
-	[IPE_0_GDSC] = &ipe_0_gdsc,
-	[SBI_GDSC] = &sbi_gdsc,
-	[IFE_0_GDSC] = &ife_0_gdsc,
-	[IFE_1_GDSC] = &ife_1_gdsc,
-	[TITAN_TOP_GDSC] = &titan_top_gdsc,
-};
-
 static const struct qcom_reset_map cam_cc_sm8250_resets[] = {
 	[CAM_CC_BPS_BCR] = { 0x7000 },
 	[CAM_CC_ICP_BCR] = { 0xc070 },
@@ -2409,8 +2352,6 @@ static const struct qcom_cc_desc cam_cc_sm8250_desc = {
 	.num_clks = ARRAY_SIZE(cam_cc_sm8250_clocks),
 	.resets = cam_cc_sm8250_resets,
 	.num_resets = ARRAY_SIZE(cam_cc_sm8250_resets),
-	.gdscs = cam_cc_sm8250_gdscs,
-	.num_gdscs = ARRAY_SIZE(cam_cc_sm8250_gdscs),
 };
 
 static const struct of_device_id cam_cc_sm8250_match_table[] = {
