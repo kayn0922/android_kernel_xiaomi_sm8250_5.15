@@ -1286,3 +1286,6 @@ CONFIG_QCOM_SOCINFO=y
 # failed suspend, storage gone). Keep suspend compiled out until
 # ufs-qcom suspend/resume is ported.
 # CONFIG_SUSPEND is not set
+CONFIG_TOUCHSCREEN_ST_FTS_V521=y
+CONFIG_TOUCHSCREEN_FOD=y
+CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE=y

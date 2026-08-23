@@ -220,9 +220,5 @@ static void __exit msm_notifier_unregister(void)
 late_initcall(msm_notifier_register);
 module_exit(msm_notifier_unregister);
 
-/* CAF MI blank-event notifier has no 5.15 equivalent (declared in
- * include/drm/drm_notifier_mi.h) - provide a no-op implementation */
-int mi_drm_notifier_call_chain(unsigned long val, void *v)
-{
-	return 0;
-}
+/* mi_drm_notifier_call_chain now lives in drivers/gpu/drm/drm_notifier_mi.c
+ * (real blocking notifier chain, needed by the fts_521 touch driver). */
