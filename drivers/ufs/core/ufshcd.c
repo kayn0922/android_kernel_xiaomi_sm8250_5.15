@@ -5196,6 +5196,23 @@ static int ufshcd_slave_configure(struct scsi_device *sdev)
 	else if (ufshcd_is_rpm_autosuspend_allowed(hba))
 		sdev->rpm_autosuspend = 1;
 	/*
+	 * PORT-FIX(umi 2026-08-23): LineageOS init writes "auto" into the
+	 * scsi devices' power/control after boot_completed, engaging UFS
+	 * runtime PM. On this port the runtime-resume chain (wlun resume ->
+	 * hibern8 exit / SSU) wedges silently: bios then wait forever in
+	 * blk_queue_enter() and every cold-page read/exec hangs in D state.
+	 * Observed live: screencap stuck in execve->ext4->submit_bio,
+	 * dm-0 inflight=3 while sda inflight=0, zero UFS errors in dmesg,
+	 * regulator_summary read deadlocked behind the stuck resume worker.
+	 * System suspend is already compiled out for the same reason
+	 * (UFS suspend kills the device). Pin every UFS scsi_device's PM
+	 * usage count so runtime suspend can never engage regardless of
+	 * what userspace writes. The wlun's probe-time noresume hold above
+	 * is dropped again in ufshcd_setup_links(), so this extra pin also
+	 * covers the wlun. Remove when UFS suspend/resume is ported.
+	 */
+	pm_runtime_get_noresume(&sdev->sdev_gendev);
+	/*
 	 * Do not print messages during runtime PM to avoid never-ending cycles
 	 * of messages written back to storage by user space causing runtime
 	 * resume, causing more messages and so on.
