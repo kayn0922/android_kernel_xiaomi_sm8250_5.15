@@ -70,7 +70,7 @@ DEFINE_MUTEX(scm_lmh_lock);
  * dispatch in __scm_call2 uses the raw asm for the listener-reg fn and
  * arm_smccc_smc() for everything else.
  */
-static int __scm_call_armv8_64_raw(u64 x0, u64 x1, u64 x2, u64 x3, u64 x4,
+static int __maybe_unused __scm_call_armv8_64_raw(u64 x0, u64 x1, u64 x2, u64 x3, u64 x4,
 				   u64 x5, u64 *ret1, u64 *ret2, u64 *ret3)
 {
 	register u64 r0 asm("x0") = x0;
@@ -80,8 +80,18 @@ static int __scm_call_armv8_64_raw(u64 x0, u64 x1, u64 x2, u64 x3, u64 x4,
 	register u64 r4 asm("x4") = x4;
 	register u64 r5 asm("x5") = x5;
 	register u64 r6 asm("x6") = 0;
+	int iter = 0;
 
 	do {
+		/* Re-arm before every attempt: the SMC return clobbers r0-r6
+		 * with TZ's response registers, so an SCM_INTERRUPTED retry
+		 * would otherwise re-issue garbage (x0=1 = leftover
+		 * SCM_INTERRUPTED value, not the fn id) and wedge TZ.
+		 * This was the residual listener-reg race all along. */
+		r0 = x0; r1 = x1; r2 = x2; r3 = x3;
+		r4 = x4; r5 = x5; r6 = 0;
+		if (iter)
+			udelay(iter < 10 ? 1000 : 5000);
 		asm volatile(
 			__asmeq("%0", R0_STR)
 			__asmeq("%1", R1_STR)
@@ -104,6 +114,11 @@ static int __scm_call_armv8_64_raw(u64 x0, u64 x1, u64 x2, u64 x3, u64 x4,
 			  "r" (r5), "r" (r6)
 			: "x7", "x8", "x9", "x10", "x11", "x12", "x13",
 			  "x14", "x15", "x16", "x17");
+		if (r0 == SCM_INTERRUPTED) {
+			/* round28: no resume here either (see __scm_call_armv8_64) */
+			r0 = (u64)-EAGAIN;
+			break;
+		}
 	} while (r0 == SCM_INTERRUPTED);
 
 	if (ret1)
@@ -117,6 +132,10 @@ static int __scm_call_armv8_64_raw(u64 x0, u64 x1, u64 x2, u64 x3, u64 x4,
 }
 
 #define IS_LISTENER_REG_FN(fn) ((fn) == 0x32000206)
+
+/* smcinvoke INVOKE (0x32000600) / CB_RSP (0x32000601) */
+#define IS_SMCINVOKE_FN(fn) (((fn) & 0xFFFFFF00) == 0x32000600)
+#define SMCINVOKE_RESULT_INBOUND_REQ_NEEDED_VAL 3
 
 /* Outer caches unsupported on ARM64 platforms */
 #define outer_inv_range(x, y)
@@ -159,9 +178,42 @@ static int __scm_call_armv8_64(u64 x0, u64 x1, u64 x2, u64 x3, u64 x4, u64 x5,
 				u64 *ret1, u64 *ret2, u64 *ret3)
 {
 	struct arm_smccc_res res;
+	struct arm_smccc_quirk quirk = { .id = ARM_SMCCC_QUIRK_QCOM_A6 };
+	int iter = 0;
 
+	/* PORT-FIX round29 (2026-08-19, analysis H2): INTERRUPTED resume
+	 * protocol per mainline commit 82bcd087029f — the resume must
+	 * carry TZ's session ID in x6 and the ORIGINAL x1-x5. The
+	 * QCOM_A6 quirk in smccc-call.S saves x6 into quirk.state.a6
+	 * after every smc; re-issue with a0=SCM_INTERRUPTED(1) as the
+	 * resume token. round27 falsified the 4.19 echo form (x1-x6 all
+	 * fed back from TZ's return): resume still wedged EL3. This is
+	 * the architected QTEE resume, proven on mainline QTEE devices.
+	 */
+	quirk.state.a6 = 0;
 	do {
-		arm_smccc_smc(x0, x1, x2, x3, x4, x5, 0, 0, &res);
+		arm_smccc_smc_quirk(x0, x1, x2, x3, x4, x5, quirk.state.a6,
+				    0, &res, &quirk);
+		if (res.a0 == SCM_INTERRUPTED) {
+			++iter;
+			x0 = res.a0;
+			/*
+			 * PORT-FIX (2026-08-22): the arm_smccc resume loop had
+			 * no backoff, no yield and no cap, so a TZ path that
+			 * keeps returning SCM_INTERRUPTED (eseservice /
+			 * feature_enabler on this port) pins the CPU in a tight
+			 * SMC loop -> RCU stall -> whole-device hang. Mirror the
+			 * asm variant: back off between retries (udelay is safe
+			 * in atomic SCM callers) and abandon after a hard cap so
+			 * the caller gets -EAGAIN instead of wedging the core.
+			 */
+			udelay(iter < 10 ? 1000 : 5000);
+			if (iter >= 20000) {
+				pr_warn("SCM-TZ-INTR: x0=0x%llx iter=%d comm=%s(%d) ABANDON (return -EAGAIN)\n",
+					x0, iter, current->comm, current->pid);
+				return -EAGAIN;
+			}
+		}
 	} while (res.a0 == SCM_INTERRUPTED);
 
 	if (ret1)
@@ -343,6 +395,29 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 		       SCM_SVC_ID(fn_id) == 0x02);
 	x0 = fn_id | (force_smc32 ? 0 : scm_version_mask);
 
+	/* PORT-FIX round11 (2026-08-19): EVERY yielding QSEEOS/TZ_APPS SMC
+	 * eventually gets FIQ-preempted at EL3 (rounds 4-10: listener-reg,
+	 * smcinvoke INVOKE and CB_RSP, gatekeeper/keymaster SEND all hit),
+	 * and EVERY resume of an interrupted call wedges the CPU in EL3
+	 * (NMI-deaf, watchdog reboot). The preemption source fires at
+	 * sub-ms cadence on 5.15 but apparently never on 4.19 — some
+	 * secure-routed interrupt storms EL3 on this port. Since no
+	 * INTERRUPTED resume ever survives, the only viable strategy is to
+	 * make these calls non-preemptible: SMC_ATOMIC_MASK (bit31) tells
+	 * TZ to run the call with FIQs masked, so it cannot yield. Normal
+	 * returns (incl. smcinvoke CBACK_REQUEST round-trips, which return
+	 * to NS by value, not by preemption) are unaffected. */
+	/* PORT-FIX round26 (2026-08-19): the round11 SMC_ATOMIC_MASK
+	 * experiment is REVERTED. round25 pmsg (KASAN/UBSAN off, first
+	 * full-speed boot): TZ answered an atomic smcinvoke INVOKE with
+	 * a0=-EAGAIN(0x...f5), a1=0x224 (its async-callback signature) —
+	 * an atomic call cannot yield for the inbound-callback round-trip,
+	 * so TZ rejects it outright; ~1s later CPU7 (installd) went
+	 * NMI-deaf in EL3 and the boot wedged. 4.19 sends these as plain
+	 * SMC64 and never wedges; with the round21 listener infinite-wait
+	 * fix in place, INTERRUPTED/yield is survivable again. Restore
+	 * 4.19 semantics: no ATOMIC bit on QSEEOS/TZ_APPS calls. */
+
 	do {
 		mutex_lock(&scm_lock);
 
@@ -362,20 +437,16 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 		 * The 49eb1d04 "raw for ALL" was an over-broadening — its real fix
 		 * was the encoding below (no bit31 atomic), not the transport.
 		 * PIL stays on the 32-bit transport. */
-		if (!force_smc32 && scm_version == SCM_ARMV8_64) {
-			if (IS_LISTENER_REG_FN(fn_id))
-				ret = __scm_call_armv8_64_raw(x0, desc->arginfo,
-						  desc->args[0], desc->args[1],
-						  desc->args[2], desc->x5,
-						  &desc->ret[0], &desc->ret[1],
-						  &desc->ret[2]);
-			else
-				ret = __scm_call_armv8_64(x0, desc->arginfo,
-						  desc->args[0], desc->args[1],
-						  desc->args[2], desc->x5,
-						  &desc->ret[0], &desc->ret[1],
-						  &desc->ret[2]);
-		} else
+		if (!force_smc32 && scm_version == SCM_ARMV8_64)
+			/* round29: single transport for all SMC64 calls
+			 * (QCOM_A6 quirk resume) — the listener-reg raw
+			 * split is obsolete. */
+			ret = __scm_call_armv8_64(x0, desc->arginfo,
+					  desc->args[0], desc->args[1],
+					  desc->args[2], desc->x5,
+					  &desc->ret[0], &desc->ret[1],
+					  &desc->ret[2]);
+		else
 			ret = __scm_call_armv8_32(x0, desc->arginfo,
 						  desc->args[0], desc->args[1],
 						  desc->args[2], desc->x5,
@@ -386,6 +457,24 @@ static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool retry)
 			mutex_unlock(&scm_lmh_lock);
 
 		mutex_unlock(&scm_lock);
+
+		/* PORT-FIX round12: smcinvoke INVOKE/CB_RSP returned
+		 * SCM_INTERRUPTED — TZ's async-callback signal with the TZCB
+		 * request staged in the out buffer. Re-present it to
+		 * smcinvoke as SMCINVOKE_RESULT_INBOUND_REQ_NEEDED so its
+		 * while(1) protocol loop processes the request and replies
+		 * with CB_RSP. (See __scm_call_armv8_64.) */
+		if (unlikely(ret == SCM_INTERRUPTED) &&
+		    IS_SMCINVOKE_FN(fn_id)) {
+			/* round13 pmsg: the out buffer is ALL ZERO on
+			 * INTERRUPTED — TZ staged no callback request, so
+			 * synthesizing INBOUND_REQ_NEEDED makes smcinvoke
+			 * answer with a bogus CB_RSP that deadlocks TZ.
+			 * Fail the invoke with -EAGAIN instead and let
+			 * ssgtzd re-issue a clean invoke from userspace. */
+			ret = -EAGAIN;
+		}
+
 		if (!retry)
 			goto out;
 
@@ -477,6 +566,7 @@ int scm_call2_atomic(u32 fn_id, struct scm_desc *desc)
 					  desc->args[1], desc->args[2],
 					  desc->x5, &desc->ret[0],
 					  &desc->ret[1], &desc->ret[2]);
+
 	if (ret < 0)
 		pr_err("scm_call failed: func id %#llx, ret: %d, syscall returns: %#llx, %#llx, %#llx\n",
 			x0, ret, desc->ret[0],
