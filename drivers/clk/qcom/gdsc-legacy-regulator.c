@@ -15,6 +15,7 @@
 #include <linux/regulator/machine.h>
 #include <linux/regulator/of_regulator.h>
 #include <linux/slab.h>
+#include <linux/string.h>
 #include <linux/clk.h>
 #include <linux/regmap.h>
 #include <linux/reset.h>
@@ -95,6 +96,7 @@ struct gdsc {
 	int			root_clk_idx;
 	u32			gds_timeout;
 	bool			skip_disable_before_enable;
+	unsigned int		current_mode;
 };
 
 enum gdscr_status {
@@ -487,50 +489,20 @@ static int gdsc_disable(struct regulator_dev *rdev)
 static unsigned int gdsc_get_mode(struct regulator_dev *rdev)
 {
 	struct gdsc *sc = rdev_get_drvdata(rdev);
-	uint32_t regval;
-	int ret;
 
-	if (sc->parent_regulator) {
-		ret = regulator_set_voltage(sc->parent_regulator,
-					RPMH_REGULATOR_LEVEL_LOW_SVS, INT_MAX);
-		if (ret)
-			return ret;
-
-		ret = regulator_enable(sc->parent_regulator);
-		if (ret) {
-			regulator_set_voltage(sc->parent_regulator, 0, INT_MAX);
-			return ret;
-		}
-	}
-
-	if (sc->bus_handle && !sc->is_bus_enabled) {
-		ret = msm_bus_scale_client_update_request(sc->bus_handle, 1);
-		if (ret) {
-			dev_err(&rdev->dev, "bus scaling failed, ret=%d\n",
-				ret);
-			if (sc->parent_regulator) {
-				regulator_disable(sc->parent_regulator);
-				regulator_set_voltage(sc->parent_regulator, 0,
-							INT_MAX);
-			}
-			return ret;
-		}
-	}
-
-	regmap_read(sc->regmap, REG_OFFSET, &regval);
-
-	if (sc->bus_handle && !sc->is_bus_enabled)
-		msm_bus_scale_client_update_request(sc->bus_handle, 0);
-
-	if (sc->parent_regulator) {
-		regulator_disable(sc->parent_regulator);
-		regulator_set_voltage(sc->parent_regulator, 0, INT_MAX);
-	}
-
-	if (regval & HW_CONTROL_MASK)
-		return REGULATOR_MODE_FAST;
-
-	return REGULATOR_MODE_NORMAL;
+	/*
+	 * PORT-FIX(umi): never call back into the regulator framework from a
+	 * regulator op on 5.15.  The 4.19 code voted sc->parent_regulator up
+	 * to read GDSCR live, but ops run with regulator locks held --
+	 * regulator_summary holds regulator_list_mutex plus every rdev's
+	 * ww_mutex across the walk, so the nested regulator_set_voltage()
+	 * self-deadlocks on regulator_list_mutex and every later
+	 * regulator_enable() in the system (incl. ufshcd runtime-resume)
+	 * blocks forever: all block I/O dies.  Report the cached mode
+	 * instead; probe clears HW_CONTROL so NORMAL is the true initial
+	 * state and gdsc_set_mode is the only writer.
+	 */
+	return sc->current_mode;
 }
 
 static int gdsc_set_mode(struct regulator_dev *rdev, unsigned int mode)
@@ -624,6 +596,9 @@ static int gdsc_set_mode(struct regulator_dev *rdev, unsigned int mode)
 		regulator_set_voltage(sc->parent_regulator, 0, INT_MAX);
 	}
 
+	if (!ret)
+		sc->current_mode = mode;
+
 	return ret;
 }
 
@@ -687,17 +662,39 @@ static int gdsc_parse_dt_data(struct gdsc *sc, struct device *dev,
 	 * must stay up — the next UFS command then hits a powered-down
 	 * controller and the CPU takes an async SError.
 	 *
-	 * Exception: the GPU rails (gpu_cx_gdsc / gpu_gx_gdsc) are consumed and
-	 * actively power-managed by the kgsl/GMU driver (gmu_disable_gdsc()
-	 * regulator_disable()s the CX rail on SLUMBER and polls it off). Marking
-	 * them always_on makes regulator_disable() a no-op, so the CX rail never
-	 * collapses, gmu_disable_gdsc() times out after 5s, and the second
-	 * kgsl open() aborts SF/EGL.
+	 * Exceptions (driver_managed_gdscs below) — GDSCs an owning driver
+	 * sequences itself:
+	 *
+	 * - GPU rails (gpu_cx_gdsc / gpu_gx_gdsc): consumed and actively
+	 *   power-managed by the kgsl/GMU driver (gmu_disable_gdsc()
+	 *   regulator_disable()s the CX rail on SLUMBER and polls it off).
+	 *   always_on makes regulator_disable() a no-op, so the CX rail never
+	 *   collapses, gmu_disable_gdsc() times out after 5s, and the second
+	 *   kgsl open() aborts SF/EGL.
+	 *
+	 * - Camera domain (PORT-FIX 2026-08-23): SBI nests inside the Titan
+	 *   top domain (mainline camcc later gained .parent = &titan_top on
+	 *   sbi_gdsc), so blanket boot_on in DT probe order (bps, ife_0,
+	 *   ife_1, ipe_0, sbi, titan_top) enables sbi before titan_top and
+	 *   PWR_ON never latches — sbi GDSCR sticks at 0x22f000 and boot
+	 *   hits the gdsc enable-timeout WARN.  Stock 4.19 boot-enables none
+	 *   of them: cam_cpas powers titan_top first via camss-vdd-supply at
+	 *   stream time.  Nothing consumes them until the camera port lands,
+	 *   so the "disable unused" sweep may leave them off.
 	 */
-	if (strcmp(sc->rdesc.name, "gpu_cx_gdsc") &&
-	    strcmp(sc->rdesc.name, "gpu_gx_gdsc")) {
-		(*init_data)->constraints.always_on = true;
-		(*init_data)->constraints.boot_on = true;
+	{
+		static const char * const driver_managed_gdscs[] = {
+			"gpu_cx_gdsc", "gpu_gx_gdsc",
+			"bps_gdsc", "ife_0_gdsc", "ife_1_gdsc", "ipe_0_gdsc",
+			"sbi_gdsc", "titan_top_gdsc",
+		};
+
+		if (match_string(driver_managed_gdscs,
+				 ARRAY_SIZE(driver_managed_gdscs),
+				 sc->rdesc.name) < 0) {
+			(*init_data)->constraints.always_on = true;
+			(*init_data)->constraints.boot_on = true;
+		}
 	}
 
 	if (of_get_property(dev->of_node, "parent-supply", NULL))
@@ -946,6 +943,7 @@ static int gdsc_probe(struct platform_device *pdev)
 	}
 
 	regmap_write(sc->regmap, REG_OFFSET, regval);
+	sc->current_mode = REGULATOR_MODE_NORMAL;
 
 	/*
 	 * PORT-FIX(umi): the "hlos1_vote_*_mmu_tbu_*" GDSCs are pure HLOS vote
