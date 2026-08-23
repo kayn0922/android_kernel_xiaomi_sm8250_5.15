@@ -60,8 +60,10 @@ static inline int clk_set_flags(struct clk *clk, unsigned long flags)
 /* Register Offset */
 #define REG_OFFSET		0x0
 
-/* Timeout Delay */
-#define TIMEOUT_US		100
+/* Timeout Delay (QTI 4.19 default is 500us; the port had 100us. Note this
+ * alone does NOT fix the CAMSS sbi_gdsc — it still times out at 0x22f000 with
+ * PWR_ON never latching, which is a separate power-domain issue). */
+#define TIMEOUT_US		500
 
 struct gdsc {
 	struct regulator_dev	*rdev;
@@ -944,6 +946,36 @@ static int gdsc_probe(struct platform_device *pdev)
 	}
 
 	regmap_write(sc->regmap, REG_OFFSET, regval);
+
+	/*
+	 * PORT-FIX(umi): the "hlos1_vote_*_mmu_tbu_*" GDSCs are pure HLOS vote
+	 * registers gating the apps-smmu TBUs (mnoc HF/SF).  On 4.19 these were
+	 * boot-voted; here nothing consumes them, so the display/camera TBUs
+	 * stay collapsed and every SMMU-translated master fetch faults at its
+	 * mapped IOVA (e.g. DSI cmd DMA -> "Command transfer failed" + a
+	 * smmu_sde_unsec_cb fault at 0xe0bcXXXX -> white screen).  Assert the
+	 * HLOS vote here at probe (SW_COLLAPSE=0) so the TBUs are powered for
+	 * the lifetime of the system, independent of consumer/regulator-core
+	 * ordering.  always_on (set in gdsc_parse_dt_data) then keeps them up.
+	 */
+	if (sc->toggle_logic && !sc->parent_regulator && !sc->clock_count &&
+	    strstr(sc->rdesc.name, "mmu_tbu")) {
+		regmap_read(sc->regmap, REG_OFFSET, &regval);
+		regval &= ~SW_COLLAPSE_MASK;
+		regmap_write(sc->regmap, REG_OFFSET, regval);
+		gdsc_mb(sc);
+		udelay(1);
+
+		ret = poll_gdsc_status(sc, ENABLED);
+		if (ret) {
+			regmap_read(sc->regmap, REG_OFFSET, &regval);
+			dev_err(&pdev->dev, "%s TBU vote timed out: 0x%x\n",
+				sc->rdesc.name, regval);
+			goto err;
+		}
+		sc->is_gdsc_enabled = true;
+		dev_info(&pdev->dev, "%s TBU vote asserted\n", sc->rdesc.name);
+	}
 
 	if (!sc->toggle_logic) {
 		regval &= ~SW_COLLAPSE_MASK;
