@@ -219,5 +219,7 @@ unsigned int gmu_get_memtype_base(struct gmu_device *gmu,
 
 int gmu_prealloc_req(struct kgsl_device *device, struct gmu_block_header *blk);
 int gmu_cache_finalize(struct kgsl_device *device);
+/* PORT-FIX(2026-08-23): restore kgsl SMMU state after a CX power collapse */
+void gmu_restore_smmu_state(struct gmu_device *gmu);
 
 #endif /* __KGSL_GMU_H */

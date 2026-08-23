@@ -1085,6 +1085,16 @@ static int a6xx_gmu_fw_start(struct kgsl_device *device,
 		break;
 	}
 
+	/*
+	 * PORT-FIX(2026-08-23): if the CX domain power-collapsed while the
+	 * GPU was in SLUMBER, the kgsl SMMU lost all of its programming.
+	 * The RSC wakeup above has re-powered CX; restore the stream
+	 * mapping and context banks before the CM3 is released, or its
+	 * first HFI/cache access through the gmu_kernel CB stalls forever
+	 * ("GMU doesn't boot" / CM3 fault storms).
+	 */
+	gmu_restore_smmu_state(gmu);
+
 	/* Clear init result to make sure we are getting fresh value */
 	gmu_core_regwrite(device, A6XX_GMU_CM3_FW_INIT_RESULT, 0);
 	gmu_core_regwrite(device, A6XX_GMU_CM3_BOOT_CONFIG, gmu->load_mode);

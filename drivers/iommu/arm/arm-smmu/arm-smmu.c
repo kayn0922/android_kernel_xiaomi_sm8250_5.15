@@ -1666,6 +1666,21 @@ static void arm_smmu_device_reset(struct arm_smmu_device *smmu)
 	arm_smmu_gr0_write(smmu, ARM_SMMU_GR0_sCR0, reg);
 }
 
+/*
+ * PORT-FIX(2026-08-23): the kgsl SMMU (3da0000) sits inside the GPU CX
+ * power domain and this 5.15 driver has no regulator/runtime-PM coupling
+ * for it (4.19's arm-smmu had arm_smmu_power_on()). If the GPU CX GDSC
+ * power-collapses, the stream mapping (SMR/S2CR), sCR0 and every context
+ * bank reset to zero while the driver's cached state stays valid. Give
+ * the GPU driver a way to re-issue the full probe-time reset from its
+ * power-up path. Safe to call redundantly on a powered SMMU.
+ */
+void arm_smmu_restore_all(struct arm_smmu_device *smmu)
+{
+	arm_smmu_device_reset(smmu);
+}
+EXPORT_SYMBOL_GPL(arm_smmu_restore_all);
+
 static int arm_smmu_id_size_to_bits(int size)
 {
 	switch (size) {

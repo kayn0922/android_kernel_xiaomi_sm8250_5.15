@@ -19,6 +19,8 @@
 #include "adreno.h"
 #include "kgsl_device.h"
 #include "kgsl_gmu.h"
+/* for arm_smmu_domain/arm_smmu_write_context_bank (path via kgsl Makefile) */
+#include "arm-smmu.h"
 
 /* Port note: 4.19 msm iommu fault flags are re-declared in kgsl_iommu.h */
 
@@ -1537,6 +1539,55 @@ static int gmu_disable_clks(struct kgsl_device *device)
 
 }
 
+/*
+ * PORT-FIX(2026-08-23): the two GMU context banks are programmed exactly
+ * once, at probe time (gmu_iommu_init() under the early CX vote). Should
+ * the GPU CX domain ever power-collapse afterwards (RSC sleep sequence,
+ * forced gdsc drop in an error path), the whole kgsl SMMU resets: stream
+ * mapping (SMR/S2CR), sCR0 and every context bank read back as zero, and
+ * the next CM3 boot faults on its first cache/HFI access through the
+ * gmu_kernel CB ("GMU CM3 fault interrupt received" + "GMU doesn't boot"
+ * storms), while the GPU's SQE fetch black-holes (rptr=0, no fault, "CP
+ * initialization failed to idle"). Detect the loss by comparing the
+ * gmu_kernel CB's live TTBR0 against arm-smmu's cached value and, on
+ * mismatch, re-issue the full probe-time reset (stream mapping + all
+ * context banks + TLB invalidate). The dev_err doubles as the diagnostic
+ * that tells us whether CX really collapsed across SLUMBER.
+ *
+ * Called from a6xx_gmu_fw_start() after the RSC wakeup sequence (which is
+ * what re-powers CX when it did collapse) and before the CM3 is released.
+ */
+void gmu_restore_smmu_state(struct gmu_device *gmu)
+{
+	struct arm_smmu_domain *smmu_domain;
+	struct arm_smmu_device *smmu;
+	u64 cur, want;
+	int idx;
+
+	if (!gmu_ctx[GMU_CONTEXT_KERNEL].domain)
+		return;
+
+	smmu_domain = container_of(gmu_ctx[GMU_CONTEXT_KERNEL].domain,
+				   struct arm_smmu_domain, domain);
+	smmu = smmu_domain->smmu;
+	if (!smmu)
+		return;
+
+	idx = smmu_domain->cfg.cbndx;
+	want = smmu->cbs[idx].ttbr[0];
+	if (!want)
+		return;
+
+	cur = arm_smmu_cb_readq(smmu, idx, ARM_SMMU_CB_TTBR0);
+	if (cur == want)
+		return; /* CX retained its state, nothing to do */
+
+	dev_err(&gmu->pdev->dev,
+		"kgsl SMMU state lost across power collapse (CB%d TTBR0 %llx != %llx), restoring\n",
+		idx, cur, want);
+	arm_smmu_restore_all(smmu);
+}
+
 static int gmu_enable_gdsc(struct gmu_device *gmu)
 {
 	int ret;
@@ -1545,11 +1596,13 @@ static int gmu_enable_gdsc(struct gmu_device *gmu)
 		return 0;
 
 	ret = regulator_enable(gmu->cx_gdsc);
-	if (ret)
+	if (ret) {
 		dev_err(&gmu->pdev->dev,
 			"Failed to enable GMU CX gdsc, error %d\n", ret);
+		return ret;
+	}
 
-	return ret;
+	return 0;
 }
 
 #define CX_GDSC_TIMEOUT	5000	/* ms */
