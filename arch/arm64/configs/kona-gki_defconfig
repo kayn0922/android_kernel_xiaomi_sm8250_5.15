@@ -1281,3 +1281,8 @@ CONFIG_QCOM_GPUCC_KONA_LEGACY=y
 CONFIG_QCOM_CLK_DUMMY=y
 CONFIG_QCOM_AOP_QMP_CLK=y
 CONFIG_QCOM_SOCINFO=y
+
+# PORT-FIX(umi) bring-up: system suspend kills UFS (sda I/O errors on a
+# failed suspend, storage gone). Keep suspend compiled out until
+# ufs-qcom suspend/resume is ported.
+# CONFIG_SUSPEND is not set

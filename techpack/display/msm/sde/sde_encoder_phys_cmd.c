@@ -1207,16 +1207,17 @@ static void sde_encoder_phys_cmd_enable(struct sde_encoder_phys *phys_enc)
 		else
 			/* PORT-FIX(umi): the splash handoff disarms ABL's
 			 * autorefresh (see cont_splash_mode_set), so the
-			 * ABL-programmed tearcheck can no longer be trusted:
-			 * every takeover kickoff timed out waiting for wr_ptr
-			 * until a later mode switch reprogrammed it via
-			 * virt_restore. Reprogram ONLY the tearcheck here -
-			 * running the full enable helper (pingpong + flush
-			 * mask) on the live splash CTL left it in a state the
-			 * simple ctl reset couldn't recover (#200 panic in
-			 * sde_crtc_reset_hw's hard-reset branch).
+			 * ABL-programmed tearcheck/pingpong state can no
+			 * longer be trusted: takeover kickoffs timed out
+			 * waiting for wr_ptr until a mode switch reprogrammed
+			 * the block via ops.restore. Treat the takeover like
+			 * the DMS path in sde_encoder_virt_enable and run the
+			 * full helper (restore == this helper). Requires the
+			 * fixed sde_crtc_reset_hw: the reprogrammed CTL flush
+			 * state makes the first recovery take the hard-reset
+			 * branch.
 			 */
-			sde_encoder_phys_cmd_tearcheck_config(phys_enc);
+			sde_encoder_phys_cmd_enable_helper(phys_enc);
 		return;
 	}
 
