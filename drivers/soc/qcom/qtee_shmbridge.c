@@ -293,9 +293,13 @@ int32_t qtee_shmbridge_allocate_shm(size_t size, struct qtee_shm *shm)
 	int32_t ret = 0;
 	unsigned long va;
 
-	if (size > DEFAULT_BRIDGE_SIZE) {
-		pr_err("requestd size %zu is larger than bridge size %d\n",
-			size, DEFAULT_BRIDGE_SIZE);
+	if (size > default_bridge.size) {
+		/* PORT-FIX(umi): check the real pool size (qseecom_secmem,
+		 * 20MB) instead of the stale DEFAULT_BRIDGE_SIZE constant
+		 * (4MB) - gralloc's ~10MB display buffers fit fine but were
+		 * rejected, sending the allocator HAL into a retry flood. */
+		pr_err("requestd size %zu is larger than bridge size %zu\n",
+			size, default_bridge.size);
 		ret = -EINVAL;
 		goto exit;
 	}
