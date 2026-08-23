@@ -687,6 +687,27 @@ static int a6xx_zap_load(struct adreno_device *adreno_dev)
 	 * 4.19 PIL used, and memremap it WC — mirroring mainline
 	 * adreno zap_shader_load_mdt().
 	 */
+	if (a6xx_core->zap_name && adreno_dev->zap_loaded) {
+		/*
+		 * PORT-FIX(2026-08-23): the zap shader's TZ-side state (CPZ)
+		 * does not survive a GX power collapse. Mainline msm re-arms
+		 * it on every GPU power-up after the first load via
+		 * qcom_scm_set_remote_state(0 = ZAP_SHADER_RESUME, pas_id 13)
+		 * (see a6xx_zap_shader_init()); the 4.19 downstream relied on
+		 * the PIL/subsystem framework for the same effect. Without it,
+		 * the first secure-mode transition after SLUMBER runs against
+		 * stale CPZ state. A TZ that doesn't need the call just
+		 * no-ops it; only log failures and keep going so a strict TZ
+		 * cannot brick every wake-up.
+		 */
+		int rst = qcom_scm_set_remote_state(0, 13);
+
+		if (rst)
+			dev_err_once(&adreno_dev->dev.pdev->dev,
+				"zap shader CPZ resume failed: %d\n", rst);
+		return 0;
+	}
+
 	if (a6xx_core->zap_name && !adreno_dev->zap_loaded) {
 		np = of_find_node_by_name(NULL, "pil_gpu_region");
 		if (!np || of_address_to_resource(np, 0, &r)) {
