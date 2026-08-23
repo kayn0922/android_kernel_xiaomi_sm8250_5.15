@@ -4,6 +4,7 @@
  * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
+#include <linux/delay.h>
 #include <linux/slab.h>
 
 #include "adreno.h"
@@ -2309,8 +2310,23 @@ static int dispatcher_do_fault(struct adreno_device *adreno_dev)
 
 	mutex_unlock(&device->mutex);
 
-	/* If adreno_reset() fails then what hope do we have for the future? */
-	BUG_ON(ret);
+	/* PORT-FIX(umi): stock BUG()s here ("what hope do we have"), which
+	 * panics the phone and (via androidboot.init_fatal_reboot_target)
+	 * strands it in recovery.  During bring-up the post-hang restart can
+	 * legitimately fail (CP init -ETIMEDOUT while the underlying cause
+	 * is being debugged); keep the kernel alive instead: put the fault
+	 * back and return.  The next dispatcher pass (new submission or
+	 * timer) retries the reset; until one succeeds userspace just sees
+	 * a dead GPU, with adb and logs intact.
+	 */
+	if (ret) {
+		dev_crit(device->dev,
+			"gpu reset failed: %d; deferring retry to next dispatcher pass\n",
+			ret);
+		msleep(100);
+		atomic_set(&dispatcher->fault, fault);
+		return 1;
+	}
 
 	/* if any other fault got in until reset then ignore */
 	atomic_set(&dispatcher->fault, 0);
