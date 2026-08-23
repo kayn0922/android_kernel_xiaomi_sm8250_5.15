@@ -111,7 +111,7 @@ static struct sg_table *ion_compat_map_dma_buf(struct dma_buf_attachment *att,
 	 */
 	if (dma_map_sg_attrs(att->dev, sgt->sgl, sgt->orig_nents, dir,
 			     att->dma_map_attrs) <= 0) {
-		pr_err("ION-DBG: dma_map_sg failed dev=%s size=%zu\n",
+		pr_err("ion_compat: dma_map_sg failed dev=%s size=%zu\n",
 		       dev_name(att->dev), buf->shm.size);
 		sg_free_table(sgt);
 		kfree(sgt);
@@ -258,7 +258,7 @@ static long ion_compat_ioctl(struct file *file, unsigned int cmd,
 
 	/* TZ debug prints demoted to pr_debug - they flooded dmesg once
 	 * gralloc started allocating in earnest. */
-	pr_debug("ION-DBG: alloc len=0x%zx flags=0x%x comm=%s(%d) enter\n",
+	pr_debug("ion_compat: alloc len=0x%zx flags=0x%x comm=%s(%d) enter\n",
 		(size_t)data.len, data.flags, current->comm, current->pid);
 
 	buf = kzalloc(sizeof(*buf), GFP_KERNEL);
@@ -269,7 +269,7 @@ static long ion_compat_ioctl(struct file *file, unsigned int cmd,
 		buf->from_bridge = true;
 		if (qtee_shmbridge_allocate_shm(ALIGN(data.len, PAGE_SIZE),
 						&buf->shm)) {
-			pr_info("ION-DBG: alloc shm failed comm=%s(%d)\n",
+			pr_info("ion_compat: alloc shm failed comm=%s(%d)\n",
 				current->comm, current->pid);
 			kfree(buf);
 			return -ENOMEM;
@@ -280,7 +280,7 @@ static long ion_compat_ioctl(struct file *file, unsigned int cmd,
 
 		va = gen_pool_alloc(disp_pool, size);
 		if (!va) {
-			pr_info("ION-DBG: disp pool alloc %zu failed comm=%s(%d)\n",
+			pr_info("ion_compat: disp pool alloc %zu failed comm=%s(%d)\n",
 				size, current->comm, current->pid);
 			kfree(buf);
 			return -ENOMEM;
@@ -303,7 +303,7 @@ static long ion_compat_ioctl(struct file *file, unsigned int cmd,
 		pages = cma_alloc(disp_cma, size >> PAGE_SHIFT,
 				  4 /* 64KB alignment */, GFP_KERNEL);
 		if (!pages) {
-			pr_info_ratelimited("ION-DBG: cma alloc %zu failed comm=%s(%d)\n",
+			pr_info_ratelimited("ion_compat: cma alloc %zu failed comm=%s(%d)\n",
 					    size, current->comm, current->pid);
 			kfree(buf);
 			return -ENOMEM;
@@ -315,7 +315,7 @@ static long ion_compat_ioctl(struct file *file, unsigned int cmd,
 		buf->shm.paddr = page_to_phys(pages);
 		buf->shm.size = size;
 	}
-	pr_debug("ION-DBG: alloc done paddr=0x%pa comm=%s(%d)\n",
+	pr_debug("ion_compat: alloc done paddr=0x%pa comm=%s(%d)\n",
 		&buf->shm.paddr, current->comm, current->pid);
 
 	exp_info.ops = &ion_compat_ops;

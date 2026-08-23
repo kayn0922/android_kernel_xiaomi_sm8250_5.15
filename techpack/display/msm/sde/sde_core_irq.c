@@ -457,9 +457,6 @@ void sde_core_irq_preinstall(struct sde_kms *sde_kms)
 		SDE_EVT32(rc, SDE_EVTLOG_ERROR);
 		return;
 	}
-	/* PORT-FIX(umi) DBG: pm_runtime result at preinstall */
-	pr_info("[sde-dbg] irq_preinstall enter, pm_rc=%d hw_intr=%pK\n",
-			rc, sde_kms->hw_intr);
 
 	sde_clear_all_irqs(sde_kms);
 	sde_disable_all_irqs(sde_kms);
@@ -469,15 +466,8 @@ void sde_core_irq_preinstall(struct sde_kms *sde_kms)
 
 	/* Create irq callbacks for all possible irq_idx */
 	sde_kms->irq_obj.total_irqs = sde_kms->hw_intr->sde_irq_map_size;
-	/* PORT-FIX(umi) DBG: trace silent preinstall failure paths */
-	pr_info("[sde-dbg] irq_preinstall: map_size=%u dev=%pK\n",
-			sde_kms->irq_obj.total_irqs, sde_kms->dev);
 	sde_kms->irq_obj.irq_cb_tbl = kcalloc(sde_kms->irq_obj.total_irqs,
 			sizeof(struct list_head), GFP_KERNEL);
-	pr_info("[sde-dbg] irq_cb_tbl=%pK en=%pK cnt=%pK\n",
-			sde_kms->irq_obj.irq_cb_tbl,
-			sde_kms->irq_obj.enable_counts,
-			sde_kms->irq_obj.irq_counts);
 	sde_kms->irq_obj.enable_counts = kcalloc(sde_kms->irq_obj.total_irqs,
 			sizeof(atomic_t), GFP_KERNEL);
 	sde_kms->irq_obj.irq_counts = kcalloc(sde_kms->irq_obj.total_irqs,

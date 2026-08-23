@@ -209,7 +209,7 @@ static int __scm_call_armv8_64(u64 x0, u64 x1, u64 x2, u64 x3, u64 x4, u64 x5,
 			 */
 			udelay(iter < 10 ? 1000 : 5000);
 			if (iter >= 20000) {
-				pr_warn("SCM-TZ-INTR: x0=0x%llx iter=%d comm=%s(%d) ABANDON (return -EAGAIN)\n",
+				pr_warn("scm: fn x0=0x%llx interrupted %d times by TZ, abandoning with -EAGAIN (%s:%d)\n",
 					x0, iter, current->comm, current->pid);
 				return -EAGAIN;
 			}
