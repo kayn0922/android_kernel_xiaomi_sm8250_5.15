@@ -89,12 +89,12 @@ jobs:
           import pathlib, re, sys
           makefile = pathlib.Path("arch/arm64/boot/dts/qcom/Makefile").read_text().splitlines()
           expected = {
-              "enuma": "kona-xiaomi-enuma.dtb",
-              "elish": "kona-xiaomi-elish.dtb",
+              "enuma": ("kona-xiaomi-enuma.dtb", "MACH_XIAOMI_ENUMA"),
+              "elish": ("kona-xiaomi-elish.dtb", "MACH_XIAOMI_ELISH"),
           }
           failed = False
-          for device, target in expected.items():
-              pattern = re.compile(r"^dtb-\$\(CONFIG_ARCH_QCOM\)\s*\+=\s*" + re.escape(target) + r"\s*$")
+          for device, (target, profile) in expected.items():
+              pattern = re.compile(r"^dtb-\$\(CONFIG_" + re.escape(profile) + r"\)\s*\+=\s*" + re.escape(target) + r"\s*$")
               matches = [line for line in makefile if pattern.match(line)]
               if len(matches) != 1:
                   print(f"FAIL {device}: expected one valid dtb-y entry for {target}; found {len(matches)}")
@@ -232,6 +232,10 @@ jobs:
             make O="$out" ARCH=arm64 LLVM=1 -j2 dtbs 2>&1 | tee "audit/$device-dtb-build.log"
             test -s "$out/arch/arm64/boot/dts/qcom/kona-xiaomi-$device.dtb"
             test -s "$out/arch/arm64/boot/dts/vendor/qcom/$device-sm8250-overlay.dtbo"
+            other_device=elish
+            if [[ "$device" == "elish" ]]; then other_device=enuma; fi
+            test ! -e "$out/arch/arm64/boot/dts/qcom/kona-xiaomi-$other_device.dtb"
+            test ! -e "$out/arch/arm64/boot/dts/vendor/qcom/$other_device-sm8250-overlay.dtbo"
             sha256sum "$out/arch/arm64/boot/dts/qcom/kona-xiaomi-$device.dtb" \
               "$out/arch/arm64/boot/dts/vendor/qcom/$device-sm8250-overlay.dtbo" \
               | tee -a audit/build-output-sha256.txt

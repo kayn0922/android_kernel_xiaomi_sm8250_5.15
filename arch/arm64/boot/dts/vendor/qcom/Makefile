@@ -11,13 +11,18 @@ ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
                 cas-sm8250-overlay.dtbo \
                 cmi-sm8250-overlay.dtbo \
                 dagu-sm8250-overlay.dtbo \
-                enuma-sm8250-overlay.dtbo \
-                elish-sm8250-overlay.dtbo \
                 lmi-sm8250-overlay.dtbo \
                 munch-sm8250-overlay.dtbo \
                 psyche-sm8250-overlay.dtbo \
                 thyme-sm8250-overlay.dtbo \
                 umi-sm8250-overlay.dtbo
+
+ifeq ($(CONFIG_MACH_XIAOMI_ENUMA),y)
+dtbo-$(CONFIG_ARCH_KONA) += enuma-sm8250-overlay.dtbo
+endif
+ifeq ($(CONFIG_MACH_XIAOMI_ELISH),y)
+dtbo-$(CONFIG_ARCH_KONA) += elish-sm8250-overlay.dtbo
+endif
 
 alioth-sm8250-overlay.dtbo-base := kona.dtb kona-v2.dtb kona-v2.1.dtb
 apollo-sm8250-overlay.dtbo-base := kona.dtb kona-v2.dtb kona-v2.1.dtb
