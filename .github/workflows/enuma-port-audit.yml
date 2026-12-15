@@ -64,6 +64,8 @@ jobs:
             echo "kona_base_config=arch/arm64/configs/vendor/kona_defconfig"
           } | tee audit/source.txt
           test "$(awk '/^VERSION =/{v=$3}/^PATCHLEVEL =/{p=$3}/^SUBLEVEL =/{s=$3}END{print v "." p "." s}' Makefile)" = "5.15.148"
+          git fetch --no-tags origin "$BASELINE_COMMIT"
+          git merge-base --is-ancestor "$BASELINE_COMMIT" HEAD
           test -f arch/arm64/configs/vendor/kona_defconfig
           test -f arch/arm64/configs/vendor/xiaomi/sm8250-common.config
           test -f arch/arm64/configs/vendor/xiaomi/enuma.config
@@ -211,10 +213,7 @@ jobs:
           if [[ "$TARGET" == "both" ]]; then targets=(enuma elish); else targets=("$TARGET"); fi
           for device in "${targets[@]}"; do
             out="out-$device"
-            make O="$out" ARCH=arm64 LLVM=1 -j2 \
-              "arch/arm64/boot/dts/qcom/kona-xiaomi-$device.dtb" \
-              "arch/arm64/boot/dts/vendor/qcom/$device-sm8250-overlay.dtbo" \
-              2>&1 | tee "audit/$device-dtb-build.log"
+            make O="$out" ARCH=arm64 LLVM=1 -j2 dtbs 2>&1 | tee "audit/$device-dtb-build.log"
             test -s "$out/arch/arm64/boot/dts/qcom/kona-xiaomi-$device.dtb"
             test -s "$out/arch/arm64/boot/dts/vendor/qcom/$device-sm8250-overlay.dtbo"
             sha256sum "$out/arch/arm64/boot/dts/qcom/kona-xiaomi-$device.dtb" \
