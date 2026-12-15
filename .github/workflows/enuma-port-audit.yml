@@ -9,7 +9,7 @@ on:
       source_ref:
         description: Exact source commit SHA or ref to audit
         required: true
-        default: 3c244a3c081a7e25cc65af4ec54532d1b6756755
+        default: enuma-port-plan-5.15
         type: string
       target:
         description: Device DTS profiles to check
@@ -60,13 +60,24 @@ jobs:
             echo "expected_baseline=$BASELINE_COMMIT"
             echo "kernel_version=$(awk '/^VERSION =/{v=$3}/^PATCHLEVEL =/{p=$3}/^SUBLEVEL =/{s=$3}END{print v "." p "." s}' Makefile)"
             echo "target=$TARGET"
-            echo "build_dt=$BUILD_DT"
+            echo "build_dt=${{ inputs.build_dt }}"
+            echo "kona_base_config=arch/arm64/configs/vendor/kona_defconfig"
           } | tee audit/source.txt
           test "$(awk '/^VERSION =/{v=$3}/^PATCHLEVEL =/{p=$3}/^SUBLEVEL =/{s=$3}END{print v "." p "." s}' Makefile)" = "5.15.148"
-          test -f arch/arm64/configs/kona-gki_defconfig
+          test -f arch/arm64/configs/vendor/kona_defconfig
           test -f arch/arm64/configs/vendor/xiaomi/sm8250-common.config
           test -f arch/arm64/configs/vendor/xiaomi/enuma.config
           test -f arch/arm64/configs/vendor/xiaomi/elish.config
+          test -f arch/arm64/configs/vendor/kona_defconfig
+          grep -q '^config MACH_XIAOMI$' arch/arm64/Kconfig.platforms
+          grep -q '^config MACH_XIAOMI_SM8250$' arch/arm64/Kconfig.platforms
+          grep -q '^config MACH_XIAOMI_ENUMA$' arch/arm64/Kconfig.platforms
+          grep -q '^config MACH_XIAOMI_ELISH$' arch/arm64/Kconfig.platforms
+          grep -q '^CONFIG_ARCH_QCOM=y' arch/arm64/configs/vendor/kona_defconfig
+          grep -q '^CONFIG_ARCH_KONA=y' arch/arm64/configs/vendor/kona_defconfig
+          arch_config_symbols=$(awk '/^CONFIG_[A-Za-z0-9_]+=/{sub(/=.*/, ""); print} /^# CONFIG_[A-Za-z0-9_]+ is not set$/{print $2}' arch/arm64/configs/vendor/kona_defconfig)
+          grep -q '^CONFIG_ARCH_QCOM$' <<< "$arch_config_symbols"
+          grep -q '^CONFIG_ARCH_KONA$' <<< "$arch_config_symbols"
           test -f arch/arm64/boot/dts/qcom/kona-xiaomi-enuma.dts
           test -f arch/arm64/boot/dts/qcom/kona-xiaomi-elish.dts
           test -f arch/arm64/boot/dts/vendor/qcom/enuma-sm8250-overlay.dts
@@ -80,6 +91,8 @@ jobs:
           grep -q 'elish-sm8250-overlay.dtbo-base := kona.dtb kona-v2.dtb kona-v2.1.dtb' arch/arm64/boot/dts/vendor/qcom/Makefile
           grep -q 'CONFIG_MACH_XIAOMI_ENUMA=y' arch/arm64/configs/vendor/xiaomi/enuma.config
           grep -q 'CONFIG_MACH_XIAOMI_ELISH=y' arch/arm64/configs/vendor/xiaomi/elish.config
+          grep -q 'CONFIG_MACH_XIAOMI=y' arch/arm64/configs/vendor/xiaomi/sm8250-common.config
+          grep -q 'CONFIG_MACH_XIAOMI_SM8250=y' arch/arm64/configs/vendor/xiaomi/sm8250-common.config
           python3 - <<'PY' | tee audit/board-id-report.txt
           import pathlib, re, sys
           checks = [
@@ -121,7 +134,7 @@ jobs:
           for device in "${targets[@]}"; do
             out="out-$device"
             mkdir -p "$out"
-            make O="$out" ARCH=arm64 LLVM=1 kona-gki_defconfig 2>&1 | tee "audit/$device-defconfig.log"
+            make O="$out" ARCH=arm64 LLVM=1 vendor/kona_defconfig 2>&1 | tee "audit/$device-defconfig.log"
             scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
               arch/arm64/configs/vendor/xiaomi/sm8250-common.config \
               "arch/arm64/configs/vendor/xiaomi/$device.config" 2>&1 | tee "audit/$device-merge.log"
@@ -159,6 +172,14 @@ jobs:
               "CONFIG_BUILD_ARM64_DT_OVERLAY": "y",
               device_symbol: "y",
           }
+          for fragment in fragments:
+              text = pathlib.Path(fragment).read_text()
+              if fragment.endswith("sm8250-common.config"):
+                  for key in ("CONFIG_MACH_XIAOMI", "CONFIG_MACH_XIAOMI_SM8250", "CONFIG_BUILD_ARM64_DT_OVERLAY"):
+                      if not re.search(rf"^{key}=y$", text, re.M):
+                          failures.append(f"missing common build gate {key} in {fragment}")
+              elif fragment.endswith(f"/{device}.config") and not re.search(rf"^{device_symbol}=y$", text, re.M):
+                  failures.append(f"missing device profile {device_symbol} in {fragment}")
           for key, expected in required.items():
               actual = values.get(key, "n")
               print(f"{key}={actual} (required {expected})")
@@ -177,7 +198,7 @@ jobs:
           done
 
       - name: Compile exact Enuma and Elish DTB and DTBO targets
-        if: ${{ inputs.build_dt != false }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_dt }}
         shell: bash
         run: |
           set -euo pipefail
