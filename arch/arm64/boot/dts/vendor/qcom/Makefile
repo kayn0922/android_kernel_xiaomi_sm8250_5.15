@@ -553,5 +553,8 @@ endif
 endif # CONFIG_MACH_XIAOMI
 
 always		:= $(dtb-y)
+# The generic Kbuild DTB collection handles dtb-y, not dtbo-y.
+# Add the overlays to always-y so `make dtbs` compiles the declared DTBOs.
+always-y	+= $(dtbo-y)
 subdir-y	:= $(dts-dirs)
 clean-files    := *.dtb *.dtbo
