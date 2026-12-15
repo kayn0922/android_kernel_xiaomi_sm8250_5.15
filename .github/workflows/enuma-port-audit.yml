@@ -134,7 +134,7 @@ jobs:
           PY
           {
             echo "DTS entries:"
-            grep -n -E '^dtb-\$\(CONFIG_ARCH_QCOM\)[[:space:]]*\+=[[:space:]]*kona-xiaomi-(enuma|elish)\.dtb$' arch/arm64/boot/dts/qcom/Makefile
+            grep -n -E '^dtb-\$\(CONFIG_MACH_XIAOMI_(ENUM|ELISH)A?\)[[:space:]]*\+=[[:space:]]*kona-xiaomi-(enuma|elish)\.dtb$' arch/arm64/boot/dts/qcom/Makefile
             echo "DTBO entries and base DTBs:"
             grep -n -E 'enuma-sm8250-overlay|elish-sm8250-overlay' arch/arm64/boot/dts/vendor/qcom/Makefile
             echo "Config fragments:"
