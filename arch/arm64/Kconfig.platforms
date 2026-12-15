@@ -245,6 +245,18 @@ config MACH_XIAOMI_ELISH
 	help
 	  Enable the Xiaomi Elish board profile for SM8250.
 
+config MACH_XIAOMI_ENUMA
+	bool "Xiaomi Enuma (SM8250 tablet)"
+	depends on MACH_XIAOMI_SM8250
+	help
+	  Enable the Xiaomi Enuma board profile for SM8250.
+
+config MACH_XIAOMI_ELISH
+	bool "Xiaomi Elish (SM8250 tablet)"
+	depends on MACH_XIAOMI_SM8250
+	help
+	  Enable the Xiaomi Elish board profile for SM8250.
+
 config BUILD_ARM64_DT_OVERLAY
 	bool "Build ARM64 Device Tree Overlays"
 	depends on ARCH_QCOM
