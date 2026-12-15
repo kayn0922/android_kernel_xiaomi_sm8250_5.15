@@ -85,8 +85,24 @@ jobs:
           test -f arch/arm64/boot/dts/vendor/qcom/enuma-sm8250-overlay.dts
           test -f arch/arm64/boot/dts/vendor/qcom/elish-sm8250-overlay.dts
           test -f arch/arm64/boot/dts/vendor/qcom/Makefile
-          grep -q 'kona-xiaomi-enuma.dtb' arch/arm64/boot/dts/qcom/Makefile
-          grep -q 'kona-xiaomi-elish.dtb' arch/arm64/boot/dts/qcom/Makefile
+          python3 - <<'PY'
+          import pathlib, re, sys
+          makefile = pathlib.Path("arch/arm64/boot/dts/qcom/Makefile").read_text().splitlines()
+          expected = {
+              "enuma": "kona-xiaomi-enuma.dtb",
+              "elish": "kona-xiaomi-elish.dtb",
+          }
+          failed = False
+          for device, target in expected.items():
+              pattern = re.compile(r"^dtb-\$\(CONFIG_ARCH_QCOM\)\s*\+=\s*" + re.escape(target) + r"\s*$")
+              matches = [line for line in makefile if pattern.match(line)]
+              if len(matches) != 1:
+                  print(f"FAIL {device}: expected one valid dtb-y entry for {target}; found {len(matches)}")
+                  failed = True
+              else:
+                  print(f"PASS {device}: {matches[0]}")
+          sys.exit(1 if failed else 0)
+          PY
           grep -q 'enuma-sm8250-overlay.dtbo' arch/arm64/boot/dts/vendor/qcom/Makefile
           grep -q 'elish-sm8250-overlay.dtbo' arch/arm64/boot/dts/vendor/qcom/Makefile
           grep -q 'enuma-sm8250-overlay.dtbo-base := kona.dtb kona-v2.dtb kona-v2.1.dtb' arch/arm64/boot/dts/vendor/qcom/Makefile
@@ -118,7 +134,7 @@ jobs:
           PY
           {
             echo "DTS entries:"
-            grep -n -E 'kona-xiaomi-(enuma|elish)\.dtb' arch/arm64/boot/dts/qcom/Makefile
+            grep -n -E '^dtb-\$\(CONFIG_ARCH_QCOM\)[[:space:]]*\+=[[:space:]]*kona-xiaomi-(enuma|elish)\.dtb$' arch/arm64/boot/dts/qcom/Makefile
             echo "DTBO entries and base DTBs:"
             grep -n -E 'enuma-sm8250-overlay|elish-sm8250-overlay' arch/arm64/boot/dts/vendor/qcom/Makefile
             echo "Config fragments:"
