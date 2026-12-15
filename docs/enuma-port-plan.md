@@ -38,7 +38,7 @@
 | 0 | 基线冻结 | 记录 4.19.157 Image/DTB/DTBO/module hashes、vermagic、设备 board-id | 证据可复现、Enuma/Elish 分离 | 只修审计，不改源码 |
 | 1 | 源码与依赖审计 | 固定 publicwyext 5.15 commit；检查 Makefile、config、DTS/DTBO、build.config | Enuma/Elish 文件和 include/label/phandle 依赖有清单 | 不编译，补依赖 |
 | 2 | 共性层静态闭环 | 对 Kona/SM8250 公共 DTS、Kconfig、驱动做预处理/引用审计 | 无未定义 include、label、Kconfig 选项；记录 Elish/Enuma 差异 | 只修共性层 |
-| 3 | 配置闭环 | 分别从 `kona-gki_defconfig` 初始化，再合并 `sm8250-common.config` + 单一目标的 `elish.config` / `enuma.config`，执行 `olddefconfig` 并报告未识别/被改写选项 | `ARCH_QCOM`、`ARCH_KONA`、Xiaomi SM8250 与 overlay 构建链成立；机型关键选项与 DTS 目标分别核对，两个 `.config` 不互相污染 | 只修 fragment/merge 规则 |
+| 3 | 配置闭环 | 分别从仓库现有 `kona_defconfig` 初始化，再合并 `sm8250-common.config` + 单一目标的 `elish.config` / `enuma.config`，执行 `olddefconfig` 并报告未识别/被改写选项 | `ARCH_QCOM`、`ARCH_KONA`、Xiaomi SM8250 与 overlay 构建链成立；机型关键选项与 DTS 目标分别核对，两个 `.config` 不互相污染 | 只修 fragment/merge 规则 |
 | 4 | DTB/DTBO 编译 | 分别编译 Elish 与 Enuma DTB/DTBO；校验 board-id、compatible、overlay base | `dtc` 无 error；DTBO entry 与目标 board-id 对应；不混入另一机型节点 | 修 DTS/Makefile，不打包 boot |
 | 5 | 纯内核编译 | 先编共性/最小目标，再分别编 Elish、Enuma | Image/Image.lz4、vmlinux、System.map、Module.symvers 生成；编译日志无 error | 修 API/Kconfig/驱动 |
 | 6 | vendor modules 重建 | 生成全部目标模块、modules.dep/alias/load、签名和 vermagic 报告 | 不使用 4.19 `.ko`；模块与目标内核版本/KMI 一致 | 修模块/KMI，不启动 |
@@ -90,7 +90,9 @@ enuma-port-plan-5.15
 ## 当前状态
 
 - 5.15 源码静态资源：存在 Enuma/Elish config 和 DTS/DTBO 材料。
-- 候选 `.config` 起点应使用仓库自带的 `kona-gki_defconfig`（含 `ARCH_QCOM`、`ARCH_KONA`、Xiaomi SM8250 与 overlay 开关），而不是裸 `gki_defconfig`；common 与设备 fragment 仍需由工作流明确合并。
+- 候选 `.config` 起点已核实为 `arch/arm64/configs/vendor/kona_defconfig`（Make 目标 `vendor/kona_defconfig`）；此前写成 `kona-gki_defconfig` 是路径误判。首轮云构建会分别从它起步，再合入公共 fragment 与一个且仅一个设备 fragment。
+- 源码基线的 `arch/arm64/Kconfig.platforms` 已新增 `MACH_XIAOMI_ENUMA` / `MACH_XIAOMI_ELISH`，依赖 `MACH_XIAOMI_SM8250`；`sm8250-common.config` 启用 `MACH_XIAOMI`、`MACH_XIAOMI_SM8250` 与 DT overlay 开关，设备 fragment 各自选型。
+- 已补齐 5.15 源码闭环：在 `arch/arm64/Kconfig.platforms` 定义 Enuma/Elish profile 选项；common fragment 启用 Xiaomi 与 SM8250、DT overlay gate；vendor qcom Makefile 禁止两个 board profile 同时被选中。
 - DTS 构建入口核实：`arch/arm64/boot/dts/qcom/Makefile` 在 `CONFIG_ARCH_QCOM=y` 下登记 `kona-xiaomi-enuma.dtb` / `kona-xiaomi-elish.dtb`；vendor qcom Makefile 在 `CONFIG_MACH_XIAOMI=y`、`CONFIG_MACH_XIAOMI_SM8250=y`、`CONFIG_BUILD_ARM64_DT_OVERLAY=y` 且 `CONFIG_ARCH_KONA=y` 时登记两种 overlay，基础列表为 `kona.dtb`、`kona-v2.dtb`、`kona-v2.1.dtb`。
 - 本地 Windows：无 make/clang/dtc/bazel；改用 GitHub Actions。
 - 当前没有编译、刷写或修改设备分区。
