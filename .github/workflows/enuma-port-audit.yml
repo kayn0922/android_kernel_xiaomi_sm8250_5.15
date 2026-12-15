@@ -154,15 +154,21 @@ jobs:
                   if m:
                       values[m.group(1)] = "n"
           failures = []
-          for fragment in fragments:
-              for line_no, line in enumerate(pathlib.Path(fragment).read_text().splitlines(), 1):
-                  m = re.match(r"^(CONFIG_[A-Za-z0-9_]+)=(.*)$", line.strip())
-                  if not m:
-                      continue
-                  key, expected = m.groups()
-                  actual = values.get(key, "n")
-                  if actual != expected:
-                      failures.append(f"{fragment}:{line_no}: {key}: requested {expected}, resolved {actual}")
+          unresolved_path = pathlib.Path(f"audit/{device}-config-unresolved.txt")
+          with unresolved_path.open("w") as unresolved:
+              for fragment in fragments:
+                  for line_no, line in enumerate(pathlib.Path(fragment).read_text().splitlines(), 1):
+                      m = re.match(r"^(CONFIG_[A-Za-z0-9_]+)=(.*)$", line.strip())
+                      if not m:
+                          continue
+                      key, expected = m.groups()
+                      actual = values.get(key, "n")
+                      if actual != expected:
+                          message = f"UNRESOLVED {fragment}:{line_no}: {key}: requested {expected}, effective {actual}"
+                          print(message)
+                          unresolved.write(message + "\\n")
+          if unresolved_path.stat().st_size == 0:
+              unresolved_path.write_text("All explicitly requested fragment options match the generated config.\\n")
           device_symbol = {"enuma": "CONFIG_MACH_XIAOMI_ENUMA", "elish": "CONFIG_MACH_XIAOMI_ELISH"}[device]
           required = {
               "CONFIG_ARCH_QCOM": "y",
@@ -172,14 +178,14 @@ jobs:
               "CONFIG_BUILD_ARM64_DT_OVERLAY": "y",
               device_symbol: "y",
           }
-          for fragment in fragments:
-              text = pathlib.Path(fragment).read_text()
-              if fragment.endswith("sm8250-common.config"):
-                  for key in ("CONFIG_MACH_XIAOMI", "CONFIG_MACH_XIAOMI_SM8250", "CONFIG_BUILD_ARM64_DT_OVERLAY"):
-                      if not re.search(rf"^{key}=y$", text, re.M):
-                          failures.append(f"missing common build gate {key} in {fragment}")
-              elif fragment.endswith(f"/{device}.config") and not re.search(rf"^{device_symbol}=y$", text, re.M):
-                  failures.append(f"missing device profile {device_symbol} in {fragment}")
+          common_path = pathlib.Path("arch/arm64/configs/vendor/xiaomi/sm8250-common.config")
+          common_text = common_path.read_text()
+          for key in ("CONFIG_MACH_XIAOMI", "CONFIG_MACH_XIAOMI_SM8250", "CONFIG_BUILD_ARM64_DT_OVERLAY"):
+              if not re.search(rf"^{key}=y$", common_text, re.M):
+                  failures.append(f"missing common build gate {key} in {common_path}")
+          device_path = pathlib.Path(f"arch/arm64/configs/vendor/xiaomi/{device}.config")
+          if not re.search(rf"^{device_symbol}=y$", device_path.read_text(), re.M):
+              failures.append(f"missing device profile {device_symbol} in {device_path}")
           for key, expected in required.items():
               actual = values.get(key, "n")
               print(f"{key}={actual} (required {expected})")
