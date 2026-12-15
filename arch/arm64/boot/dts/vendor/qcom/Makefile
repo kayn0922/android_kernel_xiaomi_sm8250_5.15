@@ -1,6 +1,9 @@
 ifeq ($(CONFIG_MACH_XIAOMI),y)
 
 ifeq ($(CONFIG_MACH_XIAOMI_SM8250),y)
+ifeq ($(CONFIG_MACH_XIAOMI_ENUMA)$(CONFIG_MACH_XIAOMI_ELISH),yy)
+$(error Select only one Xiaomi SM8250 board profile: Enuma or Elish)
+endif
 ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
         dtbo-$(CONFIG_ARCH_KONA) += \
                 alioth-sm8250-overlay.dtbo \
