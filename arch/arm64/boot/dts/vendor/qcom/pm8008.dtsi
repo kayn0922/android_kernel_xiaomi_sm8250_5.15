@@ -58,6 +58,8 @@ pm8008_9: qcom,pm8008@9 {
 
 	pm8008_regulators: qcom,pm8008-regulator {
 		compatible = "qcom,pm8008-regulator";
+		#address-cells = <1>;
+		#size-cells = <0>;
 		pm8008_en-supply = <&PM8008_EN>;
 		qcom,enable-ocp-broadcast;
 
@@ -106,7 +108,7 @@ pm8008_9: qcom,pm8008@9 {
 			qcom,hpm-min-load = <0>;
 		};
 
-		L6P: qcom,pm8008-l6@4400 {
+		L6P: qcom,pm8008-l6@4500 {
 			reg = <0x4500>;
 			regulator-name = "pm8008_l6";
 			regulator-min-microvolt = <1500000>;
@@ -115,7 +117,7 @@ pm8008_9: qcom,pm8008@9 {
 			qcom,hpm-min-load = <0>;
 		};
 
-		L7P: qcom,pm8008-l7@4400 {
+		L7P: qcom,pm8008-l7@4600 {
 			reg = <0x4600>;
 			regulator-name = "pm8008_l7";
 			regulator-min-microvolt = <1500000>;
