@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - enuma-port-plan-5.15
+      - enuma-camera-bq2597x-object-audit
   workflow_dispatch:
     inputs:
       source_ref:
@@ -258,7 +259,10 @@ jobs:
           if [[ "$TARGET" == "both" ]]; then targets=(enuma elish); else targets=("$TARGET"); fi
           for device in "${targets[@]}"; do
             out="out-$device"
-            make O="$out" ARCH=arm64 LLVM=1 -j2 dtbs 2>&1 | tee "audit/$device-dtb-build.log"
+            make O="$out" ARCH=arm64 LLVM=1 -j2 \
+              "arch/arm64/boot/dts/qcom/kona-xiaomi-$device.dtb" \
+              "arch/arm64/boot/dts/vendor/qcom/$device-sm8250-overlay.dtbo" \
+              2>&1 | tee "audit/$device-dtb-build.log"
             test -s "$out/arch/arm64/boot/dts/qcom/kona-xiaomi-$device.dtb"
             test -s "$out/arch/arm64/boot/dts/vendor/qcom/$device-sm8250-overlay.dtbo"
             other_device=elish
