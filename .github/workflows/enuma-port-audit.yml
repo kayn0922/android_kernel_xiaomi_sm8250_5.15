@@ -15,7 +15,7 @@ on:
       target:
         description: Device DTS profiles to check
         required: true
-        default: both
+        default: enuma
         type: choice
         options:
           - both
@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 360
     env:
       SOURCE_REF: ${{ inputs.source_ref || github.sha }}
-      TARGET: ${{ inputs.target || 'both' }}
+      TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'enuma' }}
       BASELINE_COMMIT: 3c244a3c081a7e25cc65af4ec54532d1b6756755
     steps:
       - name: Checkout the exact source revision
@@ -251,7 +251,7 @@ jobs:
           make O="$out" ARCH=arm64 LLVM=1 -j2 "${objects[@]}"
           for object in "${objects[@]}"; do test -s "$out/$object"; done
 
-      - name: Compile exact Enuma and Elish DTB and DTBO targets
+      - name: Compile exact selected device DTB and DTBO targets
         if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.build_dt) }}
         shell: bash
         run: |
@@ -260,8 +260,8 @@ jobs:
           for device in "${targets[@]}"; do
             out="out-$device"
             make O="$out" ARCH=arm64 LLVM=1 -j2 \
-              "arch/arm64/boot/dts/qcom/kona-xiaomi-$device.dtb" \
-              "arch/arm64/boot/dts/vendor/qcom/$device-sm8250-overlay.dtbo" \
+              "qcom/kona-xiaomi-$device.dtb" \
+              "vendor/qcom/$device-sm8250-overlay.dtbo" \
               2>&1 | tee "audit/$device-dtb-build.log"
             test -s "$out/arch/arm64/boot/dts/qcom/kona-xiaomi-$device.dtb"
             test -s "$out/arch/arm64/boot/dts/vendor/qcom/$device-sm8250-overlay.dtbo"
