@@ -377,7 +377,9 @@ int cam_soc_util_set_clk_flags(struct cam_hw_soc_info *soc_info,
 		return -EINVAL;
 	}
 
-	return clk_set_flags(soc_info->clk[clk_index], flags);
+	/* The legacy MSM clock-retention flags have no CCF equivalent in 5.15. */
+	(void)flags;
+	return 0;
 }
 
 /**
