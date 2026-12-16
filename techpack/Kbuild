@@ -1,8 +1,15 @@
 obj-y += stub/
 obj-$(CONFIG_TECHPACK_AUDIO) += audio/
+
+# Tablet and generic Spectra trees provide the same core objects; select one.
+ifeq ($(CONFIG_TECHPACK_CAMERA_XIAOMI_TABLET),y)
+obj-y += camera-xiaomi-tablet/
+else
 obj-$(CONFIG_TECHPACK_CAMERA) += camera/
 obj-$(CONFIG_TECHPACK_CAMERA_XIAOMI) += camera-xiaomi/
 obj-$(CONFIG_TECHPACK_CAMERA_XIAOMI_CAS) += camera-xiaomi-cas/
+endif
+
 obj-$(CONFIG_TECHPACK_VIDEO) += video/
 obj-$(CONFIG_TECHPACK_DATA) += data/
 obj-$(CONFIG_DRM_MSM) += display/

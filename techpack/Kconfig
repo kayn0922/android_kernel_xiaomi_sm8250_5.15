@@ -42,10 +42,11 @@ config TECHPACK_CAMERA_XIAOMI_CAS
       Xiaomi camera CAS extensions.
 
 config TECHPACK_CAMERA_XIAOMI_TABLET
-    tristate "Xiaomi camera tablet"
+    bool "Xiaomi camera tablet"
     depends on TECHPACK_CAMERA
     help
-      Xiaomi camera tablet extensions.
+      Select the Xiaomi tablet Spectra camera package. This package replaces
+      the generic Spectra camera tree and its Xiaomi/CAS extensions.
 
 endmenu
 
